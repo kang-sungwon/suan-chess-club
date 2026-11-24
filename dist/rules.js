@@ -196,7 +196,7 @@ const ChessRules = (() => {
   function warnOfRocks(position, random) {
     const walls = position.walls ?? new Set();
     const candidates = [...position.board.keys()].filter(index => !walls.has(index));
-    const count = 5 + Math.floor(random() * 6);
+    const count = 1 + Math.floor(random() * 5);
     const falling = chooseSquares(candidates, count, random);
     return { ...position, walls, falling, stunned: position.stunned ?? new Map() };
   }

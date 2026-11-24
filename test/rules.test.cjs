@@ -69,8 +69,8 @@ test('en passant cannot expose the capturing side’s king', () => {
   assert.equal(game.play(square('f5'), square('g6')), null);
 });
 
-test('wall mode warns about five to ten squares, targets occupied squares, and restores warnings on undo', () => {
-  for (const [random, count] of [[() => 0, 5], [() => 0.99, 10]]) {
+test('wall mode drops one to five rocks, targets occupied squares, and restores warnings on undo', () => {
+  for (const [random, count] of [[() => 0, 1], [() => 0.99, 5]]) {
     const game = new Chess(undefined, { walls: true, random });
     const before = game.position;
     assert.equal(before.walls.size, 0);
