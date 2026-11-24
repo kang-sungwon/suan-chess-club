@@ -15,12 +15,20 @@
     <div class="masthead-inner">
       <span class="brand-icon" aria-hidden="true">♞</span>
       <h1>체스 클럽</h1>
-      <span class="game-mode">로컬 2인</span>
+      <label class="mode-picker">
+        <span class="visually-hidden">게임 모드</span>
+        <select id="game-mode">
+          <option value="classic">기본 모드</option>
+          <option value="fog">1번 · 암흑 모드</option>
+          <option value="walls">2번 · 벽 모드</option>
+        </select>
+      </label>
     </div>
   </header>
 
   <main class="game-layout" aria-label="체스 대국">
     <section class="play-area" aria-label="체스판">
+      <p id="mode-notice" class="mode-notice" role="status" hidden></p>
       <div class="player" id="top-player"></div>
       <div class="board-frame">
         <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>

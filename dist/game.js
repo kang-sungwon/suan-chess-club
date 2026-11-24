@@ -5,6 +5,8 @@ const get = id => document.getElementById(id);
 const board = get('board');
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const modePicker = get('game-mode');
+const modeNotice = get('mode-notice');
 const undo = get('undo');
 const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
@@ -26,10 +28,16 @@ const colorName = color => color === 'w' ? '백' : '흑';
 const colorClass = color => color === 'w' ? 'white' : 'black';
 
 let game = new Chess();
+let mode = 'classic';
+let nextMode = mode;
 let perspective = 'w';
 let selection = null;
 let focusedSquare = 52;
 let pendingPromotion = null;
+
+function fogCovers(index) {
+  return mode === 'fog' && index >= 24 && index < 40;
+}
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -58,7 +66,9 @@ function renderPlayer(id, color, status) {
   const label = element('span', 'player-name', colorName(color));
   if (active) label.setAttribute('aria-label', colorName(color) + ' 차례');
 
-  const taken = game.history.filter(move => move.before.turn === color && move.captured).map(move => move.captured);
+  const taken = game.history
+    .filter(move => move.before.turn === color && move.captured && !fogCovers(move.capturedAt ?? move.to))
+    .map(move => move.captured);
   const captures = element('span', 'captures');
   if (taken.length) {
     captures.setAttribute('role', 'img');
@@ -73,11 +83,15 @@ function renderBoard(moves, status) {
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const last = game.history.at(-1);
   const fragment = document.createDocumentFragment();
-  const { board: position, turn } = game.position;
+  const { board: position, turn, walls, falling } = game.position;
+  board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
     const index = perspective === 'w' ? visual : 63 - visual;
-    const piece = position[index];
+    const fogged = fogCovers(index);
+    const piece = fogged ? null : position[index];
+    const wall = walls?.has(index);
+    const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
     const option = destinations.get(index);
     const squareButton = element('button', 'square');
@@ -86,17 +100,32 @@ function renderBoard(moves, status) {
     squareButton.dataset.index = index;
     squareButton.tabIndex = index === focusedSquare ? 0 : -1;
     squareButton.classList.toggle('dark', (Math.floor(visual / 8) + visual % 8) % 2 === 1);
-    squareButton.classList.toggle('last', index === last?.from || index === last?.to);
+    squareButton.classList.toggle('last', !fogged && (index === last?.from || index === last?.to));
+    squareButton.classList.toggle('fogged', fogged);
+    squareButton.classList.toggle('wall-square', Boolean(wall));
+    squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
     squareButton.classList.toggle('reachable', Boolean(option));
-    squareButton.classList.toggle('capture', Boolean(option && (piece || option.capturedAt !== undefined)));
-    const description = [coordinate, piece && describe(piece), option && '이동 가능'].filter(Boolean);
+    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || option.capturedAt !== undefined)));
+    const description = [
+      coordinate,
+      fogged && '안개 속',
+      wall && '돌벽',
+      warning && '낙석 예정',
+      piece && describe(piece),
+      option && '이동 가능',
+    ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
     if (piece && colorOf(piece) === turn && status.type === 'active') {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece));
+    if (wall || warning) {
+      const marker = element('span', wall ? 'wall-stone' : 'warning-mark', warning ? '!' : undefined);
+      marker.setAttribute('aria-hidden', 'true');
+      squareButton.append(marker);
+    }
     if (visual % 8 === 0) {
       const rank = element('span', 'coord rank', coordinate[1]);
       rank.setAttribute('aria-hidden', 'true');
@@ -146,7 +175,9 @@ function renderHistory() {
     const row = element('li');
     row.append(element('span', '', String(index / 2 + 1)));
     for (const moveIndex of [index, index + 1]) {
-      row.append(element('span', moveIndex === history.length - 1 ? 'recent' : '', history[moveIndex]?.san));
+      const move = history[moveIndex];
+      const label = move && (fogCovers(move.from) || fogCovers(move.to) ? '안개 속' : move.san);
+      row.append(element('span', moveIndex === history.length - 1 ? 'recent' : '', label));
     }
     rows.push(row);
   }
@@ -164,6 +195,13 @@ function render(changed = false) {
   if (changed) {
     renderStatus(status);
     renderHistory();
+    modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
+    if (!modeNotice.hidden) {
+      const message = mode === 'fog'
+        ? '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.'
+        : '낙석 경고 · 수를 두면 표시된 칸에 돌 ' + game.position.falling.size + '개가 떨어집니다.';
+      updateText('mode-notice', message);
+    }
   }
   renderPlayer('top-player', opposite(perspective), status);
   renderPlayer('bottom-player', perspective, status);
@@ -195,11 +233,13 @@ function slidePiece(from, to) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to } = move;
-  slidePiece(reversed ? to : from, reversed ? from : to);
+  if (!fogCovers(from) && !fogCovers(to)) {
+    slidePiece(reversed ? to : from, reversed ? from : to);
+  }
   if (rookFrom !== undefined) {
     slidePiece(reversed ? rookTo : rookFrom, reversed ? rookFrom : rookTo);
   }
-  if (captured && !reversed) {
+  if (captured && !reversed && !fogCovers(capturedAt)) {
     const ghost = pieceNode(captured);
     ghost.classList.add('captured-piece');
     squareAt(capturedAt).prepend(ghost);
@@ -208,6 +248,12 @@ function animateMove(move, reversed = false) {
       { duration: 200, easing: 'ease-out' }
     );
     fade.onfinish = () => ghost.remove();
+  }
+  if (mode === 'walls' && !reversed) {
+    board.querySelectorAll('.wall-stone').forEach((stone, index) => stone.animate(
+      [{ opacity: 0, transform: 'translateY(-80%) scale(1.2)' }, { opacity: 1, transform: 'none' }],
+      { duration: 250, delay: index * 18, fill: 'backwards', easing: 'ease-in' }
+    ));
   }
 }
 
@@ -294,22 +340,33 @@ get('flip').addEventListener('click', () => {
   render();
 });
 function reset() {
-  game = new Chess();
+  mode = nextMode;
+  modePicker.value = mode;
+  game = new Chess(undefined, { walls: mode === 'walls' });
   perspective = 'w';
   selection = null;
   focusedSquare = 52;
   render(true);
   focusSquare(focusedSquare);
 }
-get('restart').addEventListener('click', () => {
+function requestNewGame(requestedMode) {
+  nextMode = requestedMode;
   if (!game.history.length) reset();
   else {
+    updateText('restart-title', mode === nextMode ? '새 게임을 시작할까요?' : '모드를 바꾸고 새 게임을 시작할까요?');
     restartDialog.returnValue = '';
     restartDialog.showModal();
   }
+}
+modePicker.addEventListener('change', () => {
+  const requestedMode = modePicker.value;
+  modePicker.value = mode;
+  if (requestedMode !== mode) requestNewGame(requestedMode);
 });
+get('restart').addEventListener('click', () => requestNewGame(mode));
 restartDialog.addEventListener('close', () => {
   if (restartDialog.returnValue === 'restart') reset();
 });
 
+modePicker.value = mode;
 render(true);

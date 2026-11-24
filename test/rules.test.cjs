@@ -68,3 +68,52 @@ test('en passant cannot expose the capturing side’s king', () => {
   const game = new Chess('8/8/8/4KPpr/8/8/8/7k w - g6 0 1');
   assert.equal(game.play(square('f5'), square('g6')), null);
 });
+
+test('wall mode warns about five to ten empty squares each turn, then lands rocks on those squares', () => {
+  for (const [random, count] of [[() => 0, 5], [() => 0.99, 10]]) {
+    const game = new Chess(undefined, { walls: true, random });
+    const before = game.position;
+    assert.equal(before.walls.size, 0);
+    assert.equal(before.falling.size, count);
+    assert.ok([...before.falling].every(index => before.board[index] === null));
+    assert.ok(legalMoves(before).every(move => !before.falling.has(move.to)));
+
+    const move = legalMoves(before)[0];
+    assert.ok(game.play(move.from, move.to));
+    assert.deepEqual(game.position.walls, before.falling);
+    assert.equal(game.position.falling.size, count);
+    assert.ok([...game.position.falling].every(index => !game.position.walls.has(index)));
+
+    const next = legalMoves(game.position)[0];
+    assert.ok(game.play(next.from, next.to));
+    assert.ok([...game.position.walls].every(index => !before.falling.has(index)));
+    game.undo();
+    game.undo();
+    assert.equal(game.position, before);
+  }
+});
+
+test('rocks stop sliding pieces, pawn pushes, castling and checks through the occupied squares', () => {
+  const position = {
+    ...fromFen('k3r3/8/8/8/8/8/3P4/R3K2R w KQ - 0 1'),
+    walls: new Set(['a3', 'd3', 'e4', 'f1'].map(square)),
+  };
+  const moves = legalMoves(position);
+  const destinations = from => moves.filter(move => move.from === square(from)).map(move => move.to);
+  assert.deepEqual(destinations('d2'), []);
+  assert.ok(destinations('a1').includes(square('a2')));
+  assert.ok(!destinations('a1').includes(square('a3')));
+  assert.ok(!destinations('a1').includes(square('a4')));
+  assert.ok(destinations('e1').includes(square('c1')));
+  assert.ok(!destinations('e1').includes(square('g1')));
+});
+
+test('the move cannot leave its own king in check after rocks shift', () => {
+  const position = {
+    ...fromFen('k3r3/8/8/8/8/8/8/R3K3 w - - 0 1'),
+    walls: new Set([square('e4')]),
+    falling: new Set([square('d4')]),
+  };
+  assert.ok(legalMoves(position).length > 0);
+  assert.ok(legalMoves(position).every(move => move.from === square('e1')));
+});
