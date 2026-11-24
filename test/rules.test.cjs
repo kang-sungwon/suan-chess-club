@@ -233,18 +233,18 @@ test('a mine that removes a shield and exposes its own king loses the game', () 
   assert.deepEqual(game.status(), { type: 'mine', check: false, winner: 'b' });
 });
 
-test('the billiard ball rolls one square and pushes the piece it meets', () => {
+test('two billiard balls take two steps each and can push the same piece twice', () => {
   const game = new Chess(undefined, { billiards: true });
   const before = game.position;
-  assert.equal(before.ball.index, square('d3'));
+  assert.deepEqual(before.balls.map(ball => ball.index), ['d3', 'e6'].map(square));
   const [move] = play(game, ['e2', 'e4']);
-  assert.deepEqual(move.roll, {
-    from: square('d3'),
-    to: square('e4'),
-    pushed: { from: square('e4'), to: square('f5') },
-  });
+  assert.deepEqual(move.rolls.map(step => [step.ball, step.to]), [
+    [0, square('e4')], [1, square('d5')], [0, square('f5')], [1, square('c4')],
+  ]);
+  assert.deepEqual(move.rolls.filter(step => step.pushed).map(step => step.pushed.to), ['f5', 'g6'].map(square));
   assert.equal(game.position.board[square('e4')], null);
-  assert.equal(game.position.board[square('f5')], 'P');
+  assert.equal(game.position.board[square('f5')], null);
+  assert.equal(game.position.board[square('g6')], 'P');
   assert.equal(game.position.ep, -1);
   game.undo();
   assert.equal(game.position, before);
@@ -257,15 +257,28 @@ test('the ball bounces from a blocked push or a push that exposes the moving sid
   ]) {
     const game = new Chess(fen, { billiards: true });
     const [move] = play(game, ['a1', 'a2']);
-    assert.equal(move.roll.pushed, null);
-    assert.deepEqual(game.position.ball, { index: square('d3'), dy: 1, dx: -1 });
+    assert.equal(move.rolls[0].pushed, null);
+    assert.equal(move.rolls[0].to, square('d3'));
+    assert.deepEqual(game.position.balls[0], { index: square('c2'), dy: 1, dx: -1 });
     assert.equal(game.position.board[square('e4')], 'P');
   }
 });
 
 test('the ball changes direction at the edge of the board', () => {
   const game = new Chess('k7/8/8/8/8/8/8/1R5K w - - 0 1', { billiards: true });
-  const moves = play(game, ['b1', 'b2'], ['a8', 'a7'], ['b2', 'b1'], ['a7', 'a8'], ['b1', 'b2']);
-  assert.deepEqual(moves.map(move => move.roll.to), ['e4', 'f5', 'g6', 'h7', 'g8'].map(square));
-  assert.deepEqual(game.position.ball, { index: square('g8'), dy: -1, dx: -1 });
+  const moves = play(game, ['b1', 'b2'], ['a8', 'a7'], ['b2', 'b1']);
+  const firstBall = moves.flatMap(move => move.rolls.filter(step => step.ball === 0));
+  assert.deepEqual(firstBall.map(step => step.to), ['e4', 'f5', 'g6', 'h7', 'g8', 'f7'].map(square));
+  assert.deepEqual(game.position.balls[0], { index: square('f7'), dy: 1, dx: -1 });
+});
+
+test('billiard balls bounce rather than sharing a square', () => {
+  const game = new Chess(undefined, { billiards: true });
+  game.position.balls = [
+    { index: square('d3'), dy: -1, dx: 1 },
+    { index: square('e4'), dy: 1, dx: -1 },
+  ];
+  const [move] = play(game, ['a2', 'a3']);
+  assert.deepEqual(move.rolls.slice(0, 2).map(step => step.to), ['d3', 'e4'].map(square));
+  assert.notEqual(game.position.balls[0].index, game.position.balls[1].index);
 });

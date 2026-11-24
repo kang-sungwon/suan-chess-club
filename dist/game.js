@@ -83,7 +83,7 @@ function renderBoard(moves, status) {
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const last = game.history.at(-1);
   const fragment = document.createDocumentFragment();
-  const { board: position, turn, walls, falling, stunned, ball } = game.position;
+  const { board: position, turn, walls, falling, stunned, balls } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
@@ -92,7 +92,7 @@ function renderBoard(moves, status) {
     const piece = fogged ? null : position[index];
     const stunTurns = piece && stunned?.get(index);
     const blast = last?.blasts?.includes(index);
-    const ballHere = index === ball?.index;
+    const ballIndex = balls?.findIndex(ball => ball.index === index) ?? -1;
     const wall = walls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
@@ -117,7 +117,7 @@ function renderBoard(moves, status) {
       fogged && '안개 속',
       wall && '돌벽',
       blast && '지뢰 폭발',
-      ballHere && '당구공',
+      ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
       warning && '낙석 예정',
       piece && describe(piece),
       stunTurns && '기절 ' + stunTurns + '턴 남음',
@@ -128,8 +128,9 @@ function renderBoard(moves, status) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece));
-    if (ballHere) {
+    if (ballIndex >= 0) {
       const marker = element('span', 'pool-ball');
+      marker.dataset.ball = ballIndex;
       marker.setAttribute('aria-hidden', 'true');
       squareButton.append(marker);
     }
@@ -200,7 +201,7 @@ function renderHistory() {
     row.append(element('span', '', String(index / 2 + 1)));
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
-      const event = move?.blasts ? ' · 폭발' : move?.roll?.pushed ? ' · 밀림' : '';
+      const event = move?.blasts ? ' · 폭발' : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
         ? '안개 속'
         : move.san + event);
@@ -219,14 +220,15 @@ function renderModeNotice(status) {
   modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
   if (modeNotice.hidden) return;
   const { falling, mines } = game.position;
-  const push = game.history.at(-1)?.roll?.pushed;
+  const pushes = game.history.at(-1)?.rolls?.flatMap(step => step.pushed ? [step.pushed] : []) ?? [];
+  const push = pushes.at(-1);
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
     mines: '숨은 지뢰 ' + mines?.size + '개 · 지뢰가 있는 칸에 도착하면 기물이 사라집니다.',
     billiards: push
-      ? '당구공이 ' + name(push.from) + '의 기물을 ' + name(push.to) + '로 밀었어요.'
-      : '수를 두면 공이 대각선으로 굴러갑니다. 부딪힌 기물은 빈칸으로 한 칸 밀려요.',
+      ? '당구공이 기물을 ' + pushes.length + '번 밀었어요. 마지막 이동 ' + name(push.from) + ' → ' + name(push.to)
+      : '수를 두면 공 두 개가 대각선으로 두 칸씩 굴러가요. 부딪힌 기물은 빈칸으로 밀립니다.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -275,35 +277,45 @@ function slidePiece(from, to) {
 }
 
 function animateBilliards(move, reversed) {
-  const { from, to, rookFrom, rookTo, roll } = move;
-  const pieces = [[from, to, to]];
-  if (rookFrom !== undefined) pieces.push([rookFrom, rookTo, rookTo]);
-  if (roll.pushed) {
-    const push = roll.pushed;
-    const matching = pieces.find(trail => trail[1] === push.from);
-    if (matching) matching[2] = push.to;
-    else pieces.push([push.from, push.from, push.to]);
+  const { from, to, rookFrom, rookTo, rolls } = move;
+  const pieces = [[from, to]];
+  if (rookFrom !== undefined) pieces.push([rookFrom, rookTo]);
+  const balls = move.before.balls.map(ball => [ball.index, ball.index]);
+
+  for (const { ball, to: destination, pushed } of rolls) {
+    balls.forEach((trail, index) => trail.push(index === ball ? destination : trail.at(-1)));
+    pieces.forEach(trail => trail.push(trail.at(-1)));
+    if (!pushed) continue;
+    const trail = pieces.find(path => path.at(-1) === pushed.from);
+    if (trail) trail[trail.length - 1] = pushed.to;
+    else pieces.push([...Array(balls[ball].length - 1).fill(pushed.from), pushed.to]);
   }
 
-  const middle = reversed ? .54 : .46;
-  const timings = { duration: 500, easing: 'ease-in-out' };
-  const framesFor = trail => {
+  const offsets = [0, .32, ...rolls.map((_, index) => .32 + .68 * (index + 1) / rolls.length)];
+  const timings = { duration: 640 };
+  const framesFor = (trail, spin = false) => {
     const path = reversed ? [...trail].reverse() : trail;
-    const end = path[2];
-    return path.map((index, step) => ({ transform: moveTransform(index, end), offset: [0, middle, 1][step] }));
+    const end = path.at(-1);
+    let angle = 0;
+    return path.map((index, step) => {
+      if (spin && step && path[step - 1] !== index) angle += reversed ? -360 : 360;
+      return {
+        transform: moveTransform(index, end) + (spin ? ' rotate(' + angle + 'deg)' : ''),
+        offset: reversed ? 1 - offsets.at(-1 - step) : offsets[step],
+        easing: 'ease-in-out',
+      };
+    });
   };
   for (const trail of pieces) {
-    const end = reversed ? trail[0] : trail[2];
+    const end = reversed ? trail[0] : trail.at(-1);
     animatePiece(squareAt(end).querySelector('.piece'), framesFor(trail), timings);
   }
 
-  if (roll.from !== roll.to) {
-    const end = reversed ? roll.from : roll.to;
-    const frames = framesFor([roll.from, roll.from, roll.to]);
-    const angles = reversed ? [0, -360, -360] : [0, 0, 360];
-    frames.forEach((frame, index) => { frame.transform += ' rotate(' + angles[index] + 'deg)'; });
-    squareAt(end).querySelector('.pool-ball').animate(frames, timings);
-  }
+  balls.forEach((trail, index) => {
+    if (trail.every(square => square === trail[0])) return;
+    const end = reversed ? trail[0] : trail.at(-1);
+    squareAt(end).querySelector('[data-ball="' + index + '"]').animate(framesFor(trail, true), timings);
+  });
 }
 
 function animateRocks(falling) {
@@ -333,7 +345,7 @@ function animateRocks(falling) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [] } = move;
-  if (move.roll) {
+  if (move.rolls) {
     animateBilliards(move, reversed);
   } else {
     if (!fogCovers(from) && !fogCovers(to) && (reversed || !blasts.includes(to))) {
