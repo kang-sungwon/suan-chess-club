@@ -134,6 +134,14 @@ const ChessRules = (() => {
 
   const cornerRights = { 0: 'q', 7: 'k', 56: 'Q', 63: 'K' };
 
+  function moveRights(rights, piece, from, to) {
+    if (piece === 'K') rights = rights.replace(/[KQ]/g, '');
+    if (piece === 'k') rights = rights.replace(/[kq]/g, '');
+    if (cornerRights[from]) rights = rights.replace(cornerRights[from], '');
+    if (cornerRights[to]) rights = rights.replace(cornerRights[to], '');
+    return rights;
+  }
+
   function resolveRocks(position, next, capturedAt) {
     next.walls = position.falling ? new Set() : position.walls;
     next.stunned = new Map();
@@ -163,11 +171,7 @@ const ChessRules = (() => {
       board[rookFrom] = null;
     }
 
-    let rights = position.rights;
-    if (piece === 'K') rights = rights.replace(/[KQ]/g, '');
-    if (piece === 'k') rights = rights.replace(/[kq]/g, '');
-    if (cornerRights[from]) rights = rights.replace(cornerRights[from], '');
-    if (cornerRights[to]) rights = rights.replace(cornerRights[to], '');
+    const rights = moveRights(position.rights, piece, from, to);
     const halfmove = captured || piece.toLowerCase() === 'p' ? 0 : position.halfmove + 1;
     const next = { board, turn: opposite(turn), rights, ep, halfmove };
     if (position.walls) resolveRocks(position, next, capturedAt);
@@ -214,10 +218,54 @@ const ChessRules = (() => {
     return blasts;
   }
 
+  function pushWithBall(position, from, to, move) {
+    if (to === -1 || position.board[to]) return false;
+    const board = position.board.slice();
+    const piece = board[from];
+    const type = piece.toLowerCase();
+    const owner = colorOf(piece);
+    const promotionRank = owner === 'w' ? 0 : 7;
+    board[from] = null;
+    board[to] = type === 'p' && row(to) === promotionRank ? colored('q', owner) : piece;
+
+    const displaced = { ...position, board };
+    if (inCheck(displaced, opposite(position.turn)) || (type === 'k' && inCheck(displaced, owner))) {
+      return false;
+    }
+    position.board = board;
+    position.rights = moveRights(position.rights, piece, from, to);
+    if (position.ep === to || (move.ep !== undefined && move.to === from)) position.ep = -1;
+    if (type === 'p') position.halfmove = 0;
+    return true;
+  }
+
+  function rollBilliard(position, ball, move) {
+    const { index: from } = ball;
+    let { dy, dx } = ball;
+    if (row(from) + dy < 0 || row(from) + dy > 7) dy = -dy;
+    if (file(from) + dx < 0 || file(from) + dx > 7) dx = -dx;
+    const target = offset(from, dy, dx);
+    let pushed = null;
+    if (position.board[target]) {
+      const destination = offset(target, dy, dx);
+      if (!pushWithBall(position, target, destination, move)) {
+        position.ball = { index: from, dy: -dy, dx: -dx };
+        return { from, to: from, pushed };
+      }
+      pushed = { from: target, to: destination };
+    }
+    position.ball = { index: target, dy, dx };
+    return { from, to: target, pushed };
+  }
+
   function positionKey(position) {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
     const squaresKey = squares => [...squares].sort((a, b) => a - b).join(',');
+    if (position.ball) {
+      const { index, dy, dx } = position.ball;
+      return [chessKey, index, dy, dx].join('|');
+    }
     if (position.mines) return chessKey + '|' + squaresKey(position.mines);
     if (!position.walls) return chessKey;
     const stunnedKey = [...position.stunned].sort(([a], [b]) => a - b).map(([index, turns]) => index + ':' + turns);
@@ -254,13 +302,15 @@ const ChessRules = (() => {
   }
 
   class Chess {
-    constructor(fen, { walls = false, mines = false, random = Math.random } = {}) {
+    constructor(fen, { walls = false, mines = false, billiards = false, random = Math.random } = {}) {
       this.rockRandom = walls ? random : null;
       this.position = fromFen(fen);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       else if (mines) {
         const empty = this.position.board.flatMap((piece, index) => piece ? [] : [index]);
         this.position.mines = chooseSquares(empty, 6, random);
+      } else if (billiards) {
+        this.position.ball = { index: square('d3'), dy: -1, dx: 1 };
       }
       this.history = [];
       this.keys = [positionKey(this.position)];
@@ -291,11 +341,13 @@ const ChessRules = (() => {
       this.position = advance(before, move);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       const blasts = before.mines ? detonateMines(before, this.position, move) : [];
+      const roll = before.ball ? rollBilliard(this.position, before.ball, move) : null;
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
       const record = { ...move, before, captured, san: san + suffix };
       if (blasts.length) record.blasts = blasts;
+      if (roll) record.roll = roll;
       this.history.push(record);
       return record;
     }

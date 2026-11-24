@@ -217,6 +217,24 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   text-shadow: 0 1px 3px #713524;
   pointer-events: none;
 }
+.pool-ball {
+  position: relative;
+  z-index: 4;
+  width: 54%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 31% 24%, #fff9dce8 0%, transparent 24%),
+    linear-gradient(155deg, #36667a 15%, #14465a 37%, #f1e4c5 39%, #d4c79f 67%, #225367 69%, #102c38 91%);
+  box-shadow: inset -3px -3px 6px #091c26aa, 0 2px 4px #152a27a0;
+  pointer-events: none;
+}
+.square:has(> .piece) > .pool-ball {
+  position: absolute;
+  right: 5%;
+  bottom: 5%;
+  width: 28%;
+}
 .warning-mark {
   width: 47%;
   aspect-ratio: 1;
