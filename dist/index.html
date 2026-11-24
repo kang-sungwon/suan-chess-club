@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="한 화면에서 두 사람이 즐기는 한국어 체스 게임">
+  <meta name="theme-color" content="#18211b">
+  <title>체스 클럽</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="rules.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="brand-icon" aria-hidden="true">♞</span>
+      <h1>체스 클럽</h1>
+      <span class="game-mode">로컬 2인</span>
+    </div>
+  </header>
+
+  <main class="game-layout" aria-label="체스 대국">
+    <section class="play-area" aria-label="체스판">
+      <div class="player" id="top-player"></div>
+      <div class="board-frame">
+        <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>
+      </div>
+      <div class="player" id="bottom-player"></div>
+    </section>
+
+    <aside class="side" aria-label="대국 정보">
+      <section class="status-card">
+        <div class="turn-icon" id="turn-icon" aria-hidden="true">♚</div>
+        <div class="status-copy" role="status">
+          <h2 id="status-title">백 차례</h2>
+          <p id="status-detail">기물을 선택해 첫 수를 두세요.</p>
+        </div>
+      </section>
+
+      <section class="history-card" aria-labelledby="history-title">
+        <div class="history-heading">
+          <h2 id="history-title">기보</h2>
+          <span id="move-count">0수</span>
+        </div>
+        <div class="history-columns" aria-hidden="true"><span>수</span><span>백</span><span>흑</span></div>
+        <div class="history-scroll" id="history-scroll" tabindex="0" aria-label="기록된 수">
+          <p class="history-empty" id="history-empty">아직 둔 수가 없습니다.</p>
+          <ol class="history-list" id="history-list"></ol>
+        </div>
+        <div class="game-actions">
+          <button type="button" id="undo" disabled><span aria-hidden="true">↶</span> 무르기</button>
+          <button type="button" id="flip"><span aria-hidden="true">⇅</span> 판 뒤집기</button>
+        </div>
+      </section>
+
+      <button type="button" id="restart" class="primary">새 게임</button>
+    </aside>
+  </main>
+
+  <dialog id="promotion-dialog" aria-labelledby="promotion-title">
+    <h2 id="promotion-title">폰 승격</h2>
+    <p>폰을 어떤 기물로 바꿀까요?</p>
+    <div class="promotion-options" id="promotion-options"></div>
+  </dialog>
+
+  <dialog id="restart-dialog" aria-labelledby="restart-title">
+    <h2 id="restart-title">새 게임을 시작할까요?</h2>
+    <p>현재 대국의 기보가 지워집니다.</p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" autofocus>계속 두기</button>
+      <button value="restart" class="primary">새 게임</button>
+    </form>
+  </dialog>
+</body>
+</html>
