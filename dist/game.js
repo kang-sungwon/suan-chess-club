@@ -92,6 +92,8 @@ function renderBoard(moves, status) {
     const piece = fogged ? null : position[index];
     const stunTurns = piece && stunned?.get(index);
     const blast = last?.blasts?.includes(index);
+    const strike = last?.strike;
+    const eliminated = strike?.killer === index || strike?.target === index;
     const ballIndex = balls?.findIndex(ball => ball.index === index) ?? -1;
     const wall = walls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
@@ -107,6 +109,7 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('fogged', fogged);
     squareButton.classList.toggle('wall-square', Boolean(wall));
     squareButton.classList.toggle('blast-square', Boolean(blast));
+    squareButton.classList.toggle('strike-square', eliminated);
     squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
@@ -117,6 +120,7 @@ function renderBoard(moves, status) {
       fogged && '안개 속',
       wall && '돌벽',
       blast && '지뢰 폭발',
+      eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
       warning && '낙석 예정',
       piece && describe(piece),
@@ -136,6 +140,11 @@ function renderBoard(moves, status) {
     }
     if (blast) {
       const mark = element('span', 'blast-mark', '✹');
+      mark.setAttribute('aria-hidden', 'true');
+      squareButton.append(mark);
+    }
+    if (eliminated) {
+      const mark = element('span', 'strike-mark', '✦');
       mark.setAttribute('aria-hidden', 'true');
       squareButton.append(mark);
     }
@@ -201,7 +210,9 @@ function renderHistory() {
     row.append(element('span', '', String(index / 2 + 1)));
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
-      const event = move?.blasts ? ' · 폭발' : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
+      const event = move?.strike ? ' · 킬러'
+        : move?.blasts ? ' · 폭발'
+        : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
         ? '안개 속'
         : move.san + event);
@@ -220,8 +231,10 @@ function renderModeNotice(status) {
   modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
   if (modeNotice.hidden) return;
   const { falling, mines } = game.position;
-  const pushes = game.history.at(-1)?.rolls?.flatMap(step => step.pushed ? [step.pushed] : []) ?? [];
+  const last = game.history.at(-1);
+  const pushes = last?.rolls?.flatMap(step => step.pushed ? [step.pushed] : []) ?? [];
   const push = pushes.at(-1);
+  const strike = last?.strike;
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -229,6 +242,11 @@ function renderModeNotice(status) {
     billiards: push
       ? '당구공이 기물을 ' + pushes.length + '번 밀었어요. 마지막 이동 ' + name(push.from) + ' → ' + name(push.to)
       : '수를 두면 공 두 개가 대각선으로 두 칸씩 굴러가요. 부딪힌 기물은 빈칸으로 밀립니다.',
+    killer: strike
+      ? name(strike.killer) + '의 킬러와 ' + name(strike.target) + '의 상대 기물이 함께 사라졌어요.'
+      : game.history.some(move => move.strike)
+        ? '비밀 킬러가 발동을 마쳤어요.'
+        : '기물 하나가 비밀 킬러예요. 그 편이 수를 두면 AI가 잡을 수 있는 상대 기물을 노립니다.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -342,16 +360,24 @@ function animateRocks(falling) {
   });
 }
 
+function animateBurst(index, selector) {
+  squareAt(index).querySelector(selector).animate(
+    [{ opacity: 0, transform: 'scale(.35)' }, { opacity: 1, transform: 'scale(1.7)', offset: .42 }, { transform: 'none' }],
+    { duration: 420, easing: 'ease-out' }
+  );
+}
+
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
-  const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [] } = move;
+  const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike } = move;
+  const canSlideTo = index => reversed || (!blasts.includes(index) && index !== strike?.killer);
   if (move.rolls) {
     animateBilliards(move, reversed);
   } else {
-    if (!fogCovers(from) && !fogCovers(to) && (reversed || !blasts.includes(to))) {
+    if (!fogCovers(from) && !fogCovers(to) && canSlideTo(to)) {
       slidePiece(reversed ? to : from, reversed ? from : to);
     }
-    if (rookFrom !== undefined && (reversed || !blasts.includes(rookTo))) {
+    if (rookFrom !== undefined && canSlideTo(rookTo)) {
       slidePiece(reversed ? rookTo : rookFrom, reversed ? rookFrom : rookTo);
     }
   }
@@ -369,11 +395,10 @@ function animateMove(move, reversed = false) {
     animateRocks(move.before.falling);
   }
   if (!reversed) {
-    for (const index of blasts) {
-      squareAt(index).querySelector('.blast-mark').animate(
-        [{ opacity: 0, transform: 'scale(.35)' }, { opacity: 1, transform: 'scale(1.7)', offset: .42 }, { transform: 'none' }],
-        { duration: 420, easing: 'ease-out' }
-      );
+    for (const index of blasts) animateBurst(index, '.blast-mark');
+    if (strike) {
+      animateBurst(strike.killer, '.strike-mark');
+      animateBurst(strike.target, '.strike-mark');
     }
   }
 }
@@ -465,7 +490,12 @@ get('flip').addEventListener('click', () => {
 function reset() {
   mode = nextMode;
   modePicker.value = mode;
-  game = new Chess(undefined, { walls: mode === 'walls', mines: mode === 'mines', billiards: mode === 'billiards' });
+  game = new Chess(undefined, {
+    walls: mode === 'walls',
+    mines: mode === 'mines',
+    billiards: mode === 'billiards',
+    killer: mode === 'killer',
+  });
   perspective = 'w';
   selection = null;
   focusedSquare = 52;

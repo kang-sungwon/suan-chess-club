@@ -210,13 +210,18 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   background: #b56e4e;
   box-shadow: inset 0 0 0 2px #82432e;
 }
-.blast-mark {
-  color: #ffdf8b;
+.blast-mark, .strike-mark {
   font-size: clamp(1rem, 6.5cqw, 2.3rem);
   line-height: 1;
-  text-shadow: 0 1px 3px #713524;
   pointer-events: none;
 }
+.blast-mark { color: #ffdf8b; text-shadow: 0 1px 3px #713524; }
+.square.strike-square {
+  background: #684f71;
+  box-shadow: inset 0 0 0 2px #aa89ac;
+  color: #f4e9f2;
+}
+.strike-mark { color: #f4d9ef; text-shadow: 0 0 7px #2c173c; }
 .pool-ball {
   position: relative;
   z-index: 4;
@@ -428,4 +433,11 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
   .rank { top: 3px; left: 3px; }
   .file { bottom: 3px; right: 3px; }
   .piece.white { -webkit-text-stroke-width: .55px; }
+}
+@media (max-width: 340px) {
+  .masthead-inner { gap: 8px; }
+  .brand-icon { width: 31px; height: 31px; font-size: 23px; }
+  h1 { font-size: 1rem; }
+  .mode-picker select { font-size: .8125rem; padding-inline: 7px 25px; }
+  .mode-picker::after { right: 10px; }
 }

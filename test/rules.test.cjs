@@ -282,3 +282,42 @@ test('billiard balls bounce rather than sharing a square', () => {
   assert.deepEqual(move.rolls.slice(0, 2).map(step => step.to), ['d3', 'e4'].map(square));
   assert.notEqual(game.position.balls[0].index, game.position.balls[1].index);
 });
+
+test('the secret killer automatically removes the highest-value legal target and itself', () => {
+  const game = new Chess('7k/8/8/8/1p1R1q2/8/8/K7 w - - 0 1', { killer: true, random: () => 0.5 });
+  const before = game.position;
+  assert.equal(before.killer, square('d4'));
+  const [move] = play(game, ['a1', 'a2']);
+  assert.deepEqual(move.strike, { killer: square('d4'), target: square('f4') });
+  assert.equal(game.position.board[square('d4')], null);
+  assert.equal(game.position.board[square('f4')], null);
+  assert.equal(game.position.board[square('b4')], 'p');
+  assert.equal(game.position.killer, null);
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('the killer follows its piece and does not activate on the opponent’s move', () => {
+  const game = new Chess('7k/3p4/8/8/3R4/8/8/K7 w - - 0 1', { killer: true, random: () => 0.9 });
+  const [white, black, strike] = play(game, ['d4', 'e4'], ['d7', 'd5'], ['e4', 'e5']);
+  assert.equal(white.strike, undefined);
+  assert.equal(black.strike, undefined);
+  assert.deepEqual(strike.strike, { killer: square('e5'), target: square('d5') });
+});
+
+test('the killer cannot sacrifice itself when the resulting position exposes its own king', () => {
+  const game = new Chess('7k/8/8/8/r1p1R2K/8/8/R7 w - - 0 1', { killer: true, random: () => 0.55 });
+  const [move] = play(game, ['a1', 'a2']);
+  assert.equal(move.strike, undefined);
+  assert.equal(game.position.killer, square('e4'));
+  assert.equal(game.position.board[square('c4')], 'p');
+});
+
+test('a killer captured by a player is removed without activating', () => {
+  const game = new Chess('7k/8/8/8/3rP3/8/8/K7 b - - 0 1', { killer: true, random: () => 0.99 });
+  assert.equal(game.position.killer, square('e4'));
+  const [move] = play(game, ['d4', 'e4']);
+  assert.equal(move.strike, undefined);
+  assert.equal(game.position.killer, null);
+  assert.equal(game.position.board[square('e4')], 'r');
+});
