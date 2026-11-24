@@ -154,14 +154,17 @@ const ChessRules = (() => {
     if (cornerRights[to]) rights = rights.replace(cornerRights[to], '');
     const halfmove = captured || piece.toLowerCase() === 'p' ? 0 : position.halfmove + 1;
     const next = { board, turn: opposite(turn), rights, ep, halfmove };
-    if (position.walls) next.walls = position.falling ?? position.walls;
+    if (position.falling) {
+      next.walls = new Set([...position.falling].filter(index => !board[index]));
+    } else if (position.walls) {
+      next.walls = position.walls;
+    }
     return next;
   }
 
   function legalMoves(position, from) {
     const { turn, falling, walls } = position;
     return pseudoMoves(position, from).filter(move => {
-      if (falling?.has(move.to) || falling?.has(move.rookTo)) return false;
       const next = advance(position, move);
       if (inCheck(next, turn)) return false;
       return !falling || !inCheck({ ...next, walls }, turn);

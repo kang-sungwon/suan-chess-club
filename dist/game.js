@@ -199,7 +199,7 @@ function render(changed = false) {
     if (!modeNotice.hidden) {
       const message = mode === 'fog'
         ? '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.'
-        : '낙석 경고 · 수를 두면 표시된 칸에 돌 ' + game.position.falling.size + '개가 떨어집니다.';
+        : '낙석 경고 ' + game.position.falling.size + '곳 · 경고 칸에도 이동할 수 있어요. 수를 두면 빈 경고 칸에 돌벽이 생깁니다.';
       updateText('mode-notice', message);
     }
   }

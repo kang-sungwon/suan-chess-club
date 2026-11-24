@@ -76,9 +76,7 @@ test('wall mode warns about five to ten empty squares each turn, then lands rock
     assert.equal(before.walls.size, 0);
     assert.equal(before.falling.size, count);
     assert.ok([...before.falling].every(index => before.board[index] === null));
-    assert.ok(legalMoves(before).every(move => !before.falling.has(move.to)));
-
-    const move = legalMoves(before)[0];
+    const move = legalMoves(before).find(move => !before.falling.has(move.to));
     assert.ok(game.play(move.from, move.to));
     assert.deepEqual(game.position.walls, before.falling);
     assert.equal(game.position.falling.size, count);
@@ -91,6 +89,34 @@ test('wall mode warns about five to ten empty squares each turn, then lands rock
     game.undo();
     assert.equal(game.position, before);
   }
+});
+
+test('pieces can enter warned squares and rocks become walls only on squares still empty', () => {
+  const game = new Chess(undefined, { walls: true, random: () => 0.99 });
+  const before = game.position;
+  const target = square('e3');
+  assert.ok(before.falling.has(target));
+  play(game, ['e2', 'e3']);
+  assert.equal(game.position.board[target], 'P');
+  assert.deepEqual(game.position.walls, new Set([...before.falling].filter(index => index !== target)));
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('castling into warnings keeps both the king and the rook on the board', () => {
+  const king = square('g1');
+  const rook = square('f1');
+  const position = {
+    ...fromFen('4k3/8/8/8/8/8/8/4K2R w K - 0 1'),
+    walls: new Set(),
+    falling: new Set([king, rook, square('a3')]),
+  };
+  const castle = legalMoves(position).find(move => move.to === king);
+  assert.ok(castle);
+  const next = advance(position, castle);
+  assert.equal(next.board[king], 'K');
+  assert.equal(next.board[rook], 'R');
+  assert.deepEqual(next.walls, new Set([square('a3')]));
 });
 
 test('rocks stop sliding pieces, pawn pushes, castling and checks through the occupied squares', () => {

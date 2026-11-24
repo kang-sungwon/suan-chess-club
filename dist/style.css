@@ -219,6 +219,13 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   line-height: 1;
   pointer-events: none;
 }
+.square.reachable .warning-mark {
+  position: absolute;
+  top: 7%;
+  right: 7%;
+  width: 28%;
+  font-size: clamp(.65rem, 2.4cqw, .9rem);
+}
 .wall-stone {
   width: 77%;
   height: 70%;
