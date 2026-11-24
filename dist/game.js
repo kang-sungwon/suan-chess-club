@@ -83,13 +83,15 @@ function renderBoard(moves, status) {
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const last = game.history.at(-1);
   const fragment = document.createDocumentFragment();
-  const { board: position, turn, walls, falling } = game.position;
+  const { board: position, turn, walls, falling, stunned } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
     const index = perspective === 'w' ? visual : 63 - visual;
     const fogged = fogCovers(index);
     const piece = fogged ? null : position[index];
+    const stunTurns = piece && stunned?.get(index);
+    const blast = last?.blasts?.includes(index);
     const wall = walls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
@@ -103,6 +105,7 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('last', !fogged && (index === last?.from || index === last?.to));
     squareButton.classList.toggle('fogged', fogged);
     squareButton.classList.toggle('wall-square', Boolean(wall));
+    squareButton.classList.toggle('blast-square', Boolean(blast));
     squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
@@ -112,15 +115,28 @@ function renderBoard(moves, status) {
       coordinate,
       fogged && '안개 속',
       wall && '돌벽',
+      blast && '지뢰 폭발',
       warning && '낙석 예정',
       piece && describe(piece),
+      stunTurns && '기절 ' + stunTurns + '턴 남음',
       option && '이동 가능',
     ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
-    if (piece && colorOf(piece) === turn && status.type === 'active') {
+    if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active') {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece));
+    if (blast) {
+      const mark = element('span', 'blast-mark', '✹');
+      mark.setAttribute('aria-hidden', 'true');
+      squareButton.append(mark);
+    }
+    if (stunTurns) {
+      const stars = element('span', 'stun-stars');
+      stars.setAttribute('aria-hidden', 'true');
+      stars.append(element('span', '', '✦'), element('span', '', '✦'), element('span', '', '✦'));
+      squareButton.append(stars);
+    }
     if (wall || warning) {
       const marker = element('span', wall ? 'wall-stone' : 'warning-mark', warning ? '!' : undefined);
       marker.setAttribute('aria-hidden', 'true');
@@ -150,14 +166,15 @@ function updateText(id, value) {
 
 function renderStatus(status) {
   const { turn } = game.position;
-  const winner = opposite(turn);
+  const winner = status.winner ?? opposite(turn);
+  const won = status.type === 'checkmate' || status.type === 'mine';
   const icon = get('turn-icon');
   icon.closest('.status-card').classList.toggle('alert', status.check || status.type !== 'active');
-  icon.replaceChildren(pieceNode('k', status.type === 'checkmate' ? winner : turn));
+  icon.replaceChildren(pieceNode('k', won ? winner : turn));
 
-  if (status.type === 'checkmate') {
+  if (won) {
     updateText('status-title', colorName(winner) + ' 승리');
-    updateText('status-detail', '체크메이트');
+    updateText('status-detail', status.type === 'mine' ? '지뢰 폭발' : '체크메이트');
   } else if (status.type !== 'active') {
     updateText('status-title', '무승부');
     updateText('status-detail', drawReasons[status.type]);
@@ -176,7 +193,9 @@ function renderHistory() {
     row.append(element('span', '', String(index / 2 + 1)));
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
-      const label = move && (fogCovers(move.from) || fogCovers(move.to) ? '안개 속' : move.san);
+      const label = move && (fogCovers(move.from) || fogCovers(move.to)
+        ? '안개 속'
+        : move.san + (move.blasts ? ' · 폭발' : ''));
       row.append(element('span', moveIndex === history.length - 1 ? 'recent' : '', label));
     }
     rows.push(row);
@@ -188,6 +207,18 @@ function renderHistory() {
   undo.disabled = !history.length;
 }
 
+function renderModeNotice(status) {
+  modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
+  if (modeNotice.hidden) return;
+  const { falling, mines } = game.position;
+  const message = {
+    fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
+    walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
+    mines: '숨은 지뢰 ' + mines?.size + '개 · 지뢰가 있는 칸에 도착하면 기물이 사라집니다.',
+  };
+  updateText('mode-notice', message[mode]);
+}
+
 function render(changed = false) {
   const moves = legalMoves(game.position);
   const status = game.status(moves);
@@ -195,13 +226,7 @@ function render(changed = false) {
   if (changed) {
     renderStatus(status);
     renderHistory();
-    modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
-    if (!modeNotice.hidden) {
-      const message = mode === 'fog'
-        ? '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.'
-        : '낙석 경고 ' + game.position.falling.size + '곳 · 경고 칸에도 이동할 수 있어요. 수를 두면 빈 경고 칸에 돌벽이 생깁니다.';
-      updateText('mode-notice', message);
-    }
+    renderModeNotice(status);
   }
   renderPlayer('top-player', opposite(perspective), status);
   renderPlayer('bottom-player', perspective, status);
@@ -230,13 +255,37 @@ function slidePiece(from, to) {
   slide.onfinish = () => piece.classList.remove('in-motion');
 }
 
+function animateRocks(falling) {
+  [...falling].forEach((index, order) => {
+    const square = squareAt(index);
+    const wall = square.querySelector('.wall-stone');
+    const stone = wall ?? element('span', 'wall-stone rock-impact');
+    if (!wall) {
+      stone.setAttribute('aria-hidden', 'true');
+      square.append(stone);
+    }
+    const frames = [
+      { opacity: 0, transform: 'translateY(-85%) scale(1.2)' },
+      { opacity: 1, transform: 'none', offset: wall ? 1 : .65 },
+    ];
+    if (!wall) frames.push({ opacity: 0, transform: 'translateY(-20%) scale(.65)' });
+    const drop = stone.animate(frames, {
+      duration: wall ? 250 : 380,
+      delay: order * 18,
+      fill: 'backwards',
+      easing: 'ease-in',
+    });
+    if (!wall) drop.onfinish = () => stone.remove();
+  });
+}
+
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
-  const { from, to, rookFrom, rookTo, captured, capturedAt = to } = move;
-  if (!fogCovers(from) && !fogCovers(to)) {
+  const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [] } = move;
+  if (!fogCovers(from) && !fogCovers(to) && (reversed || !blasts.includes(to))) {
     slidePiece(reversed ? to : from, reversed ? from : to);
   }
-  if (rookFrom !== undefined) {
+  if (rookFrom !== undefined && (reversed || !blasts.includes(rookTo))) {
     slidePiece(reversed ? rookTo : rookFrom, reversed ? rookFrom : rookTo);
   }
   if (captured && !reversed && !fogCovers(capturedAt)) {
@@ -250,10 +299,15 @@ function animateMove(move, reversed = false) {
     fade.onfinish = () => ghost.remove();
   }
   if (mode === 'walls' && !reversed) {
-    board.querySelectorAll('.wall-stone').forEach((stone, index) => stone.animate(
-      [{ opacity: 0, transform: 'translateY(-80%) scale(1.2)' }, { opacity: 1, transform: 'none' }],
-      { duration: 250, delay: index * 18, fill: 'backwards', easing: 'ease-in' }
-    ));
+    animateRocks(move.before.falling);
+  }
+  if (!reversed) {
+    for (const index of blasts) {
+      squareAt(index).querySelector('.blast-mark').animate(
+        [{ opacity: 0, transform: 'scale(.35)' }, { opacity: 1, transform: 'scale(1.7)', offset: .42 }, { transform: 'none' }],
+        { duration: 420, easing: 'ease-out' }
+      );
+    }
   }
 }
 
@@ -289,7 +343,9 @@ function selectSquare(index) {
     play(selection, index);
   } else {
     const piece = position.board[index];
-    selection = index !== selection && piece && colorOf(piece) === position.turn ? index : null;
+    selection = index !== selection && piece && !position.stunned?.has(index) && colorOf(piece) === position.turn
+      ? index
+      : null;
     render();
   }
 }
@@ -342,7 +398,7 @@ get('flip').addEventListener('click', () => {
 function reset() {
   mode = nextMode;
   modePicker.value = mode;
-  game = new Chess(undefined, { walls: mode === 'walls' });
+  game = new Chess(undefined, { walls: mode === 'walls', mines: mode === 'mines' });
   perspective = 'w';
   selection = null;
   focusedSquare = 52;

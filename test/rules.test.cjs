@@ -69,16 +69,17 @@ test('en passant cannot expose the capturing side’s king', () => {
   assert.equal(game.play(square('f5'), square('g6')), null);
 });
 
-test('wall mode warns about five to ten empty squares each turn, then lands rocks on those squares', () => {
+test('wall mode warns about five to ten squares, targets occupied squares, and restores warnings on undo', () => {
   for (const [random, count] of [[() => 0, 5], [() => 0.99, 10]]) {
     const game = new Chess(undefined, { walls: true, random });
     const before = game.position;
     assert.equal(before.walls.size, 0);
     assert.equal(before.falling.size, count);
-    assert.ok([...before.falling].every(index => before.board[index] === null));
+    assert.ok([...before.falling].some(index => before.board[index]));
     const move = legalMoves(before).find(move => !before.falling.has(move.to));
     assert.ok(game.play(move.from, move.to));
-    assert.deepEqual(game.position.walls, before.falling);
+    assert.deepEqual(game.position.walls, new Set([...before.falling].filter(index => !game.position.board[index])));
+    assert.deepEqual([...game.position.stunned.keys()], [...before.falling].filter(index => game.position.board[index]));
     assert.equal(game.position.falling.size, count);
     assert.ok([...game.position.falling].every(index => !game.position.walls.has(index)));
 
@@ -91,14 +92,15 @@ test('wall mode warns about five to ten empty squares each turn, then lands rock
   }
 });
 
-test('pieces can enter warned squares and rocks become walls only on squares still empty', () => {
-  const game = new Chess(undefined, { walls: true, random: () => 0.99 });
+test('a piece that enters a warned square is stunned instead of becoming a wall', () => {
+  const game = new Chess(undefined, { walls: true, random: () => 0.69 });
   const before = game.position;
   const target = square('e3');
   assert.ok(before.falling.has(target));
   play(game, ['e2', 'e3']);
   assert.equal(game.position.board[target], 'P');
-  assert.deepEqual(game.position.walls, new Set([...before.falling].filter(index => index !== target)));
+  assert.equal(game.position.stunned.get(target), 2);
+  assert.deepEqual(game.position.walls, new Set([...before.falling].filter(index => !game.position.board[index])));
   game.undo();
   assert.equal(game.position, before);
 });
@@ -117,6 +119,51 @@ test('castling into warnings keeps both the king and the rook on the board', () 
   assert.equal(next.board[king], 'K');
   assert.equal(next.board[rook], 'R');
   assert.deepEqual(next.walls, new Set([square('a3')]));
+  assert.deepEqual(next.stunned, new Map([[king, 2], [rook, 2]]));
+  const rookStunned = { ...position, stunned: new Map([[square('h1'), 1]]) };
+  assert.ok(!legalMoves(rookStunned).some(move => move.to === king));
+});
+
+test('a rock hit prevents movement for two turns of the affected side', () => {
+  const target = square('e2');
+  let position = {
+    ...fromFen('r3k3/8/8/8/8/8/4P3/R3K3 w - - 0 1'),
+    walls: new Set(),
+    falling: new Set([target]),
+  };
+  function step(from, to) {
+    const move = legalMoves(position, square(from)).find(option => option.to === square(to));
+    assert.ok(move, from + to);
+    position = advance(position, move);
+  }
+
+  step('a1', 'a2');
+  assert.equal(position.stunned.get(target), 2);
+  step('a8', 'a7');
+  assert.equal(position.stunned.get(target), 2);
+  assert.deepEqual(legalMoves(position, target), []);
+  step('a2', 'a3');
+  assert.equal(position.stunned.get(target), 1);
+  step('a7', 'a8');
+  assert.deepEqual(legalMoves(position, target), []);
+  step('a3', 'a4');
+  assert.equal(position.stunned.has(target), false);
+  step('a8', 'a7');
+  assert.ok(legalMoves(position, target).some(move => move.to === square('e3')));
+});
+
+test('a second hit refreshes a stun, and a capture does not transfer it', () => {
+  const target = square('d5');
+  const position = {
+    ...fromFen('k7/8/8/3p4/4P3/8/8/7K w - - 0 1'),
+    walls: new Set(),
+    stunned: new Map([[target, 1]]),
+  };
+  const capture = legalMoves(position, square('e4')).find(move => move.to === target);
+  assert.equal(advance(position, capture).stunned.has(target), false);
+  const kingMove = legalMoves(position, square('h1'))[0];
+  const hitAgain = advance({ ...position, falling: new Set([target]) }, kingMove);
+  assert.equal(hitAgain.stunned.get(target), 2);
 });
 
 test('rocks stop sliding pieces, pawn pushes, castling and checks through the occupied squares', () => {
@@ -142,4 +189,46 @@ test('the move cannot leave its own king in check after rocks shift', () => {
   };
   assert.ok(legalMoves(position).length > 0);
   assert.ok(legalMoves(position).every(move => move.from === square('e1')));
+});
+
+test('mine mode places six mines on empty squares and a landing piece clears its mine', () => {
+  const game = new Chess(undefined, { mines: true, random: () => 0.99 });
+  const before = game.position;
+  const target = square('h3');
+  assert.equal(before.mines.size, 6);
+  assert.ok([...before.mines].every(index => before.board[index] === null));
+  assert.ok(before.mines.has(target));
+  const [move] = play(game, ['h2', 'h3']);
+  assert.deepEqual(move.blasts, [target]);
+  assert.equal(game.position.board[target], null);
+  assert.equal(game.position.mines.size, 5);
+  assert.equal(game.position.mines.has(target), false);
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('a mine destroys a king and awards the game to the opposing side', () => {
+  const game = new Chess('k7/8/8/8/8/8/8/4K3 w - - 0 1', { mines: true, random: () => 0.99 });
+  const target = square('f1');
+  assert.ok(game.position.mines.has(target));
+  assert.equal(game.status().type, 'active');
+  play(game, ['e1', 'f1']);
+  assert.deepEqual(game.status(), { type: 'mine', check: false, winner: 'b' });
+  assert.equal(game.play(square('a8'), square('b8')), null);
+});
+
+test('a mined double-step leaves no en passant target', () => {
+  const game = new Chess(undefined, { mines: true, random: () => 0.73 });
+  const target = square('h4');
+  assert.ok(game.position.mines.has(target));
+  play(game, ['h2', 'h4']);
+  assert.equal(game.position.ep, -1);
+});
+
+test('a mine that removes a shield and exposes its own king loses the game', () => {
+  const game = new Chess('k3r3/8/8/8/8/8/4P3/4K3 w - - 0 1', { mines: true, random: () => 0.71 });
+  const target = square('e3');
+  assert.ok(game.position.mines.has(target));
+  play(game, ['e2', 'e3']);
+  assert.deepEqual(game.status(), { type: 'mine', check: false, winner: 'b' });
 });
