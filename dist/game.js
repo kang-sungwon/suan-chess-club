@@ -83,6 +83,7 @@ function renderBoard(moves, status) {
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const last = game.history.at(-1);
   const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
+  const caughtSpiders = new Set(last?.caughtSpiders);
   const fragment = document.createDocumentFragment();
   const { board: position, turn, walls, falling, stunned, balls, spiders } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
@@ -114,11 +115,12 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('blast-square', Boolean(blast));
     squareButton.classList.toggle('strike-square', eliminated);
     squareButton.classList.toggle('bite-square', bitten);
+    squareButton.classList.toggle('spider-caught', caughtSpiders.has(index));
     squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
     squareButton.classList.toggle('reachable', Boolean(option));
-    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || option.capturedAt !== undefined)));
+    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
     const description = [
       coordinate,
       fogged && '안개 속',
@@ -127,10 +129,11 @@ function renderBoard(moves, status) {
       eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
       spiderHere && (bitten ? '변한 거미' : '거미'),
+      caughtSpiders.has(index) && '거미를 잡은 칸',
       warning && '낙석 예정',
       piece && describe(piece),
       stunTurns && '기절 ' + stunTurns + '턴 남음',
-      option && '이동 가능',
+      option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
     ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
     if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active') {
@@ -223,6 +226,7 @@ function renderHistory() {
       const move = history[moveIndex];
       const event = move?.strike ? ' · 킬러'
         : move?.blasts ? ' · 폭발'
+        : move?.caughtSpiders ? ' · 거미 잡기'
         : move?.spiderTurns?.some(step => step.bitten !== null) ? ' · 변신'
         : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
@@ -248,6 +252,11 @@ function renderModeNotice(status) {
   const push = pushes.at(-1);
   const strike = last?.strike;
   const biteCount = last?.spiderTurns?.filter(step => step.bitten !== null).length ?? 0;
+  const catchCount = last?.caughtSpiders?.length ?? 0;
+  const spiderNews = [
+    catchCount && '거미 ' + catchCount + '마리를 잡았어요.',
+    biteCount && '기물 ' + biteCount + '개가 거미로 변했어요.',
+  ].filter(Boolean).join(' ');
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -260,9 +269,9 @@ function renderModeNotice(status) {
       : game.history.some(move => move.strike)
         ? '비밀 킬러가 발동을 마쳤어요.'
         : '기물 하나가 비밀 킬러예요. 그 편이 수를 두면 AI가 잡을 수 있는 상대 기물을 노립니다.',
-    spiders: biteCount
-      ? '기물 ' + biteCount + '개가 거미로 변했어요. 현재 거미 ' + spiders?.length + '마리'
-      : '거미 ' + spiders?.length + '마리 · 물린 폰·나이트·비숍은 거미로 변해요. 킹·퀸·룩은 면역입니다.',
+    spiders: spiderNews
+      ? spiderNews + ' 현재 거미 ' + spiders?.length + '마리'
+      : '거미 ' + spiders?.length + '마리 · 거미가 있는 칸으로 이동해 잡으세요. 킹·퀸·룩은 물려도 변하지 않아요.',
   };
   updateText('mode-notice', message[mode]);
 }

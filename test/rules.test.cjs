@@ -361,3 +361,29 @@ test('spiders do not remove a piece shielding the moving side’s king', () => {
   assert.ok(move.spiderTurns.every(step => step.bitten === null));
   assert.equal(game.position.board[square('e4')], 'P');
 });
+
+test('landing on a spider captures it before it can roam and undo restores it', () => {
+  const game = new Chess('7k/8/8/8/8/8/8/K2R4 w - - 10 1', { spiders: true, random: () => 0 });
+  const before = game.position;
+  const [move] = play(game, ['d1', 'd4']);
+  assert.deepEqual(move.caughtSpiders, [square('d4')]);
+  assert.equal(move.san, 'Rxd4');
+  assert.equal(move.spiderTurns.length, 1);
+  assert.equal(game.position.spiders.length, 1);
+  assert.equal(game.position.board[square('d4')], 'R');
+  assert.equal(game.position.halfmove, 0);
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('pawns can capture a spider diagonally and capturing the last spider ends their activity', () => {
+  const game = new Chess('7k/8/8/8/8/4P3/8/KR6 w - - 0 1', { spiders: true });
+  game.position.spiders = [square('d4')];
+  const [move] = play(game, ['e3', 'd4']);
+  assert.deepEqual(move.caughtSpiders, [square('d4')]);
+  assert.equal(move.san, 'exd4');
+  assert.equal(game.position.board[square('d4')], 'P');
+  assert.deepEqual(game.position.spiders, []);
+  play(game, ['h8', 'g8']);
+  assert.deepEqual(game.position.spiders, []);
+});

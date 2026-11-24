@@ -55,7 +55,7 @@ const ChessRules = (() => {
   }
 
   function pawnMoves(position, from, push) {
-    const { board, turn, ep, walls } = position;
+    const { board, turn, ep, walls, spiders } = position;
     const direction = turn === 'w' ? -1 : 1;
     const firstRow = turn === 'w' ? 6 : 1;
     const lastRow = turn === 'w' ? 0 : 7;
@@ -75,8 +75,8 @@ const ChessRules = (() => {
     for (const dx of [-1, 1]) {
       const to = offset(from, direction, dx);
       if (to === -1 || walls?.has(to)) continue;
-      if (board[to] && colorOf(board[to]) !== turn) add(to);
       if (to === ep) add(to, { capturedAt: offset(to, -direction, 0) });
+      else if (board[to] ? colorOf(board[to]) !== turn : spiders?.includes(to)) add(to);
     }
   }
 
@@ -423,13 +423,16 @@ const ChessRules = (() => {
       if (!move) return null;
       const before = this.position;
       const captured = before.board[move.capturedAt ?? to];
-      const san = notation(before, move, moves, captured);
+      const caughtSpiders = before.spiders?.filter(index => index === to || index === move.rookTo);
+      const san = notation(before, move, moves, captured || caughtSpiders?.includes(to));
       this.position = advance(before, move);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       const blasts = before.mines ? detonateMines(before, this.position, move) : [];
       const rolls = before.balls ? rollBilliards(this.position, before.balls, move) : null;
       const strike = before.killer !== undefined ? resolveKiller(before, this.position, move) : null;
-      const spiderTurns = before.spiders ? roamSpiders(this.position, before.spiders, move, this.spiderRandom) : null;
+      const survivors = before.spiders?.filter(index => !caughtSpiders.includes(index));
+      const spiderTurns = survivors ? roamSpiders(this.position, survivors, move, this.spiderRandom) : null;
+      if (caughtSpiders?.length) this.position.halfmove = 0;
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
@@ -438,6 +441,7 @@ const ChessRules = (() => {
       if (rolls) record.rolls = rolls;
       if (strike) record.strike = strike;
       if (spiderTurns) record.spiderTurns = spiderTurns;
+      if (caughtSpiders?.length) record.caughtSpiders = caughtSpiders;
       this.history.push(record);
       return record;
     }
