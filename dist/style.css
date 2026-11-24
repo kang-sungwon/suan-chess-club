@@ -156,6 +156,13 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
 }
 .player .piece.black, .turn-icon .piece.black { color: #111a14; -webkit-text-stroke-color: #c1cbbc; }
 .square .piece { font-size: 7.15cqw; }
+.square .in-motion { position: relative; z-index: 3; }
+.square .captured-piece {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
 .coord {
   position: absolute;
   pointer-events: none;

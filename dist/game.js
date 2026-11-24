@@ -3,6 +3,8 @@
 const { Chess, colorOf, legalMoves, name, opposite } = ChessRules;
 const get = id => document.getElementById(id);
 const board = get('board');
+const squareAt = index => board.querySelector('[data-index="' + index + '"]');
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const undo = get('undo');
 const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
@@ -169,18 +171,53 @@ function render(changed = false) {
 
 function focusSquare(index) {
   focusedSquare = index;
-  const target = board.querySelector('[data-index="' + index + '"]');
+  const target = squareAt(index);
   const previous = board.querySelector('[tabindex="0"]');
   if (previous) previous.tabIndex = -1;
   target.tabIndex = 0;
   target.focus({ preventScroll: true });
 }
 
+function slidePiece(from, to) {
+  const piece = squareAt(to).querySelector('.piece');
+  const direction = perspective === 'w' ? 1 : -1;
+  const columns = (from % 8 - to % 8) * direction;
+  const rows = (Math.floor(from / 8) - Math.floor(to / 8)) * direction;
+  const start = 'translate(' + columns * 12.5 + 'cqw, ' + rows * 12.5 + 'cqw)';
+  piece.classList.add('in-motion');
+  const slide = piece.animate(
+    [{ transform: start }, { transform: 'none' }],
+    { duration: 240, easing: 'cubic-bezier(.2, .65, .35, 1)' }
+  );
+  slide.onfinish = () => piece.classList.remove('in-motion');
+}
+
+function animateMove(move, reversed = false) {
+  if (reducedMotion.matches) return;
+  const { from, to, rookFrom, rookTo, captured, capturedAt = to } = move;
+  slidePiece(reversed ? to : from, reversed ? from : to);
+  if (rookFrom !== undefined) {
+    slidePiece(reversed ? rookTo : rookFrom, reversed ? rookFrom : rookTo);
+  }
+  if (captured && !reversed) {
+    const ghost = pieceNode(captured);
+    ghost.classList.add('captured-piece');
+    squareAt(capturedAt).prepend(ghost);
+    const fade = ghost.animate(
+      [{ opacity: 1 }, { opacity: 0, transform: 'scale(.72)' }],
+      { duration: 200, easing: 'ease-out' }
+    );
+    fade.onfinish = () => ghost.remove();
+  }
+}
+
 function play(from, to, promotion) {
-  if (!game.play(from, to, promotion)) return;
+  const move = game.play(from, to, promotion);
+  if (!move) return;
   focusedSquare = to;
   selection = null;
   render(true);
+  animateMove(move);
 }
 
 function openPromotion(from, to, options) {
@@ -245,9 +282,11 @@ promotionDialog.addEventListener('close', () => {
 });
 
 undo.addEventListener('click', () => {
+  const move = game.history.at(-1);
   if (!game.undo()) return;
   selection = null;
   render(true);
+  animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
 });
 get('flip').addEventListener('click', () => {
