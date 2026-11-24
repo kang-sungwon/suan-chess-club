@@ -297,6 +297,41 @@ const ChessRules = (() => {
     return null;
   }
 
+  const spiderPrey = new Set(['p', 'n', 'b']);
+  function roamSpiders(position, spiders, move, random) {
+    const occupied = new Set(spiders);
+    const turns = [];
+    const choose = options => options[Math.floor(random() * options.length)];
+
+    for (const from of spiders) {
+      const neighbors = kingSteps.map(([dy, dx]) => offset(from, dy, dx))
+        .filter(index => index !== -1 && !occupied.has(index));
+      const victims = neighbors.filter(index => {
+        if (!spiderPrey.has(position.board[index]?.toLowerCase())) return false;
+        const board = position.board.slice();
+        board[index] = null;
+        return !inCheck({ ...position, board }, opposite(position.turn));
+      });
+      if (victims.length) {
+        const bitten = choose(victims);
+        position.board[bitten] = null;
+        if (bitten === move.to) position.ep = -1;
+        position.halfmove = 0;
+        occupied.add(bitten);
+        turns.push({ from, to: from, bitten });
+      } else {
+        const open = neighbors.filter(index => !position.board[index]);
+        const to = open.length ? choose(open) : from;
+        occupied.delete(from);
+        occupied.add(to);
+        turns.push({ from, to, bitten: null });
+      }
+    }
+
+    position.spiders = [...occupied];
+    return turns;
+  }
+
   function positionKey(position) {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
@@ -305,6 +340,7 @@ const ChessRules = (() => {
       return [chessKey, ...position.balls.map(({ index, dy, dx }) => [index, dy, dx].join(','))].join('|');
     }
     if (position.killer !== undefined) return chessKey + '|' + (position.killer ?? '-');
+    if (position.spiders) return chessKey + '|' + position.spiders.join(',');
     if (position.mines) return chessKey + '|' + squaresKey(position.mines);
     if (!position.walls) return chessKey;
     const stunnedKey = [...position.stunned].sort(([a], [b]) => a - b).map(([index, turns]) => index + ':' + turns);
@@ -341,8 +377,9 @@ const ChessRules = (() => {
   }
 
   class Chess {
-    constructor(fen, { walls = false, mines = false, billiards = false, killer = false, random = Math.random } = {}) {
+    constructor(fen, { walls = false, mines = false, billiards = false, killer = false, spiders = false, random = Math.random } = {}) {
       this.rockRandom = walls ? random : null;
+      this.spiderRandom = spiders ? random : null;
       this.position = fromFen(fen);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       else if (mines) {
@@ -358,6 +395,8 @@ const ChessRules = (() => {
           piece && piece.toLowerCase() !== 'k' ? [index] : []
         );
         this.position.killer = candidates[Math.floor(random() * candidates.length)] ?? null;
+      } else if (spiders) {
+        this.position.spiders = [square('d4'), square('e5')];
       }
       this.history = [];
       this.keys = [positionKey(this.position)];
@@ -390,6 +429,7 @@ const ChessRules = (() => {
       const blasts = before.mines ? detonateMines(before, this.position, move) : [];
       const rolls = before.balls ? rollBilliards(this.position, before.balls, move) : null;
       const strike = before.killer !== undefined ? resolveKiller(before, this.position, move) : null;
+      const spiderTurns = before.spiders ? roamSpiders(this.position, before.spiders, move, this.spiderRandom) : null;
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
@@ -397,6 +437,7 @@ const ChessRules = (() => {
       if (blasts.length) record.blasts = blasts;
       if (rolls) record.rolls = rolls;
       if (strike) record.strike = strike;
+      if (spiderTurns) record.spiderTurns = spiderTurns;
       this.history.push(record);
       return record;
     }

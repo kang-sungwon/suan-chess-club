@@ -82,8 +82,9 @@ function renderBoard(moves, status) {
   const hadFocus = board.contains(document.activeElement);
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const last = game.history.at(-1);
+  const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
   const fragment = document.createDocumentFragment();
-  const { board: position, turn, walls, falling, stunned, balls } = game.position;
+  const { board: position, turn, walls, falling, stunned, balls, spiders } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
@@ -95,6 +96,8 @@ function renderBoard(moves, status) {
     const strike = last?.strike;
     const eliminated = strike?.killer === index || strike?.target === index;
     const ballIndex = balls?.findIndex(ball => ball.index === index) ?? -1;
+    const spiderHere = spiders?.includes(index);
+    const bitten = bites.has(index);
     const wall = walls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
@@ -110,6 +113,7 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('wall-square', Boolean(wall));
     squareButton.classList.toggle('blast-square', Boolean(blast));
     squareButton.classList.toggle('strike-square', eliminated);
+    squareButton.classList.toggle('bite-square', bitten);
     squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
@@ -122,6 +126,7 @@ function renderBoard(moves, status) {
       blast && '지뢰 폭발',
       eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
+      spiderHere && (bitten ? '변한 거미' : '거미'),
       warning && '낙석 예정',
       piece && describe(piece),
       stunTurns && '기절 ' + stunTurns + '턴 남음',
@@ -137,6 +142,12 @@ function renderBoard(moves, status) {
       marker.dataset.ball = ballIndex;
       marker.setAttribute('aria-hidden', 'true');
       squareButton.append(marker);
+    }
+    if (spiderHere) {
+      const spider = element('span', 'spider-token');
+      spider.setAttribute('aria-hidden', 'true');
+      for (let pair = 0; pair < 4; pair++) spider.append(element('span', 'spider-legs'));
+      squareButton.append(spider);
     }
     if (blast) {
       const mark = element('span', 'blast-mark', '✹');
@@ -212,6 +223,7 @@ function renderHistory() {
       const move = history[moveIndex];
       const event = move?.strike ? ' · 킬러'
         : move?.blasts ? ' · 폭발'
+        : move?.spiderTurns?.some(step => step.bitten !== null) ? ' · 변신'
         : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
         ? '안개 속'
@@ -230,11 +242,12 @@ function renderHistory() {
 function renderModeNotice(status) {
   modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
   if (modeNotice.hidden) return;
-  const { falling, mines } = game.position;
+  const { falling, mines, spiders } = game.position;
   const last = game.history.at(-1);
   const pushes = last?.rolls?.flatMap(step => step.pushed ? [step.pushed] : []) ?? [];
   const push = pushes.at(-1);
   const strike = last?.strike;
+  const biteCount = last?.spiderTurns?.filter(step => step.bitten !== null).length ?? 0;
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -247,6 +260,9 @@ function renderModeNotice(status) {
       : game.history.some(move => move.strike)
         ? '비밀 킬러가 발동을 마쳤어요.'
         : '기물 하나가 비밀 킬러예요. 그 편이 수를 두면 AI가 잡을 수 있는 상대 기물을 노립니다.',
+    spiders: biteCount
+      ? '기물 ' + biteCount + '개가 거미로 변했어요. 현재 거미 ' + spiders?.length + '마리'
+      : '거미 ' + spiders?.length + '마리 · 물린 폰·나이트·비숍은 거미로 변해요. 킹·퀸·룩은 면역입니다.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -367,10 +383,29 @@ function animateBurst(index, selector) {
   );
 }
 
+function animateSpiders(turns, reversed) {
+  for (const { from, to, bitten } of turns) {
+    if (from !== to) {
+      const start = reversed ? to : from;
+      const end = reversed ? from : to;
+      const spider = squareAt(end).querySelector('.spider-token');
+      spider.animate([{ transform: moveTransform(start, end) }, { transform: 'none' }], {
+        delay: reversed ? 0 : 140,
+        duration: 210,
+        fill: 'backwards',
+        easing: 'ease-in-out',
+      });
+    }
+    if (!reversed && bitten !== null) animateBurst(bitten, '.spider-token');
+  }
+}
+
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
-  const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike } = move;
-  const canSlideTo = index => reversed || (!blasts.includes(index) && index !== strike?.killer);
+  const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
+  const canSlideTo = index => reversed || (
+    !blasts.includes(index) && index !== strike?.killer && !spiderTurns?.some(step => step.bitten === index)
+  );
   if (move.rolls) {
     animateBilliards(move, reversed);
   } else {
@@ -394,6 +429,7 @@ function animateMove(move, reversed = false) {
   if (mode === 'walls' && !reversed) {
     animateRocks(move.before.falling);
   }
+  if (spiderTurns) animateSpiders(spiderTurns, reversed);
   if (!reversed) {
     for (const index of blasts) animateBurst(index, '.blast-mark');
     if (strike) {
@@ -495,6 +531,7 @@ function reset() {
     mines: mode === 'mines',
     billiards: mode === 'billiards',
     killer: mode === 'killer',
+    spiders: mode === 'spiders',
   });
   perspective = 'w';
   selection = null;

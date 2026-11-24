@@ -321,3 +321,43 @@ test('a killer captured by a player is removed without activating', () => {
   assert.equal(game.position.killer, null);
   assert.equal(game.position.board[square('e4')], 'r');
 });
+
+test('spiders move to neighboring cells and a bitten pawn becomes a new spider', () => {
+  const game = new Chess(undefined, { spiders: true, random: () => 0 });
+  const before = game.position;
+  assert.deepEqual(before.spiders, ['d4', 'e5'].map(square));
+  const [move] = play(game, ['e2', 'e4']);
+  assert.deepEqual(move.spiderTurns, [
+    { from: square('d4'), to: square('d4'), bitten: square('e4') },
+    { from: square('e5'), to: square('d6'), bitten: null },
+  ]);
+  assert.equal(game.position.board[square('e4')], null);
+  assert.equal(game.position.ep, -1);
+  assert.deepEqual(new Set(game.position.spiders), new Set(['d4', 'd6', 'e4'].map(square)));
+  const [next] = play(game, ['a7', 'a6']);
+  assert.equal(next.spiderTurns.length, 3);
+  game.undo();
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('spiders convert bishops and knights but leave kings, queens and rooks alone', () => {
+  const game = new Chess('7k/8/8/5b2/2n5/8/8/R6K w - - 0 1', { spiders: true, random: () => 0 });
+  const [move] = play(game, ['a1', 'a2']);
+  assert.deepEqual(move.spiderTurns.map(step => step.bitten), ['c4', 'f5'].map(square));
+  assert.equal(game.position.spiders.length, 4);
+
+  const protectedGame = new Chess('8/8/8/2k2q2/2r5/8/8/R6K w - - 0 1', { spiders: true, random: () => 0 });
+  const [protectedMove] = play(protectedGame, ['a1', 'a2']);
+  assert.ok(protectedMove.spiderTurns.every(step => step.bitten === null));
+  assert.equal(protectedGame.position.board[square('c5')], 'k');
+  assert.equal(protectedGame.position.board[square('f5')], 'q');
+  assert.equal(protectedGame.position.board[square('c4')], 'r');
+});
+
+test('spiders do not remove a piece shielding the moving side’s king', () => {
+  const game = new Chess('7k/8/8/8/r3P2K/8/8/R7 w - - 0 1', { spiders: true, random: () => 0 });
+  const [move] = play(game, ['a1', 'a2']);
+  assert.ok(move.spiderTurns.every(step => step.bitten === null));
+  assert.equal(game.position.board[square('e4')], 'P');
+});
