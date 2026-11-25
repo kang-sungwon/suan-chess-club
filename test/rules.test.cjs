@@ -467,30 +467,56 @@ test('when an attacking king loses the PvP duel the opposing side wins', () => {
   assert.equal(game.position.board[square('e2')], 'p');
 });
 
-test('arena weapons follow the piece and a winning action deals that weapon’s damage', () => {
-  const { Duel } = require('../dist/duel.js');
-  const duel = new Duel('K', 'p');
-  assert.equal(duel.gear[0].name, '신의 레이저');
-  assert.equal(duel.gear[1].name, '칼');
-  assert.equal(duel.choose('attack'), true);
-  assert.deepEqual(duel.health, [30, 30]);
-  assert.equal(duel.choose('feint'), true);
-  assert.deepEqual(duel.health, [30, 14]);
-  assert.equal(duel.nextRound(), true);
-  duel.choose('attack');
-  duel.choose('feint');
-  assert.equal(duel.winner, 'attacker');
-  assert.equal(duel.nextRound(), false);
+test('arena controls map Korean and physical keys to both fighters', () => {
+  const { commandFor } = require('../dist/duel.js');
+  assert.equal(commandFor({ code: 'KeyW', key: 'ㅈ' }), 'wJump');
+  assert.equal(commandFor({ code: 'KeyR', key: 'Process' }), 'wAttack');
+  assert.equal(commandFor({ key: 'ㄱ' }), 'wAttack');
+  assert.equal(commandFor({ code: 'ArrowLeft' }), 'bLeft');
+  assert.equal(commandFor({ code: 'Enter' }), 'bAttack');
 });
 
-test('same actions deal chip damage to both and a tied duel goes to the defender', () => {
-  const { Duel } = require('../dist/duel.js');
+test('fighters run, land on a platform, then drop through it', () => {
+  const { Duel, arena } = require('../dist/duel.js');
   const duel = new Duel('P', 'p');
-  for (let round = 1; round <= 5; round++) {
-    duel.choose('guard');
-    duel.choose('guard');
-    assert.deepEqual(duel.health, [30 - round * 5, 30 - round * 5]);
-    if (round < 5) assert.equal(duel.nextRound(), true);
-  }
-  assert.equal(duel.winner, 'defender');
+  const fighter = duel.fighters[0];
+  const initialX = fighter.x;
+  duel.step(.02, [{ right: true }, {}]);
+  assert.ok(fighter.x > initialX);
+  duel.step(.02, [{ jump: true }, {}]);
+  assert.ok(fighter.y < arena.floor);
+  for (let i = 0; i < 40; i++) duel.step(.02, [{}, {}]);
+  assert.equal(fighter.y, arena.platforms[0].y);
+  duel.step(.02, [{ down: true }, {}]);
+  assert.ok(fighter.y > arena.platforms[0].y);
+  for (let i = 0; i < 30; i++) duel.step(.02, [{}, {}]);
+  assert.equal(fighter.y, arena.floor);
+});
+
+test('arena weapons have range and cooldown, and health decides the result', () => {
+  const { Duel } = require('../dist/duel.js');
+  const duel = new Duel('K', 'p');
+  assert.equal(duel.fighters[0].weapon.name, '신의 레이저');
+  assert.equal(duel.fighters[1].weapon.name, '칼');
+  duel.step(.02, [{ attack: true }, { attack: true }]);
+  assert.equal(duel.fighters[0].health, 30);
+  assert.equal(duel.fighters[1].health, 14);
+  duel.step(.02, [{ attack: true }, {}]);
+  assert.equal(duel.fighters[1].health, 14);
+  for (let i = 0; i < 55; i++) duel.step(.02, [{}, {}]);
+  duel.step(.02, [{ attack: true }, {}]);
+  assert.equal(duel.winner, 'attacker');
+});
+
+test('rifle shots travel before hitting and tied timeouts still favor the defender', () => {
+  const { Duel } = require('../dist/duel.js');
+  const duel = new Duel('N', 'p');
+  duel.step(.02, [{ attack: true }, {}]);
+  assert.equal(duel.fighters[1].health, 30);
+  assert.equal(duel.shots.length, 1);
+  for (let i = 0; i < 40; i++) duel.step(.02, [{}, {}]);
+  assert.ok(duel.fighters[1].health < 30);
+  const timed = new Duel('P', 'p');
+  timed.step(timed.time, [{}, {}]);
+  assert.equal(timed.winner, 'defender');
 });

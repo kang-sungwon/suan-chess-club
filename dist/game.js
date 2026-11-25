@@ -26,7 +26,7 @@ const drawReasons = {
 };
 const colorName = color => color === 'w' ? '백' : '흑';
 const colorClass = color => color === 'w' ? 'white' : 'black';
-const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, colorName, colorOf });
+const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, colorOf });
 
 let game = new Chess();
 let mode = 'classic';
