@@ -1,6 +1,6 @@
 'use strict';
 
-const { Chess, colorOf, legalMoves, legalFusions, legalPowers, craftHp, name, opposite } = ChessRules;
+const { Chess, colorOf, legalMoves, legalFusions, legalPowers, craftHp, holeFalls, name, opposite } = ChessRules;
 const get = id => document.getElementById(id);
 const board = get('board');
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
@@ -140,6 +140,8 @@ function renderBoard(moves, status) {
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
     const option = destinations.get(index);
+    const hole = game.position.holes?.has(index);
+    const risky = option && holeFalls(game.position, option).length > 0;
     const squareButton = element('button', 'square');
     squareButton.type = 'button';
     squareButton.dataset.square = coordinate;
@@ -162,12 +164,16 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('fusion-target', fusions.has(index));
     squareButton.classList.toggle('power-target', powerTargets.has(index));
     squareButton.classList.toggle('power-result', last?.power !== undefined && last.to === index);
+    squareButton.classList.toggle('hole-square', Boolean(hole));
+    squareButton.classList.toggle('hole-new', last?.hole === index);
+    squareButton.classList.toggle('hole-risk', Boolean(risky));
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
     squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
     const description = [
       coordinate,
       fogged && '안개 속',
       wall && '돌벽',
+      hole && '구멍',
       blast && '지뢰 폭발',
       eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
@@ -183,12 +189,18 @@ function renderBoard(moves, status) {
       powerTargets.has(index) && '능력 대상',
       stunTurns && '기절 ' + stunTurns + '턴 남음',
       option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
+      risky && '이동하면 구멍에 빠짐',
     ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
     if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active' && !computerTurn()) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
+    if (hole) {
+      const pit = element('span', 'death-hole');
+      pit.setAttribute('aria-hidden', 'true');
+      squareButton.append(pit);
+    }
     if (recipe) {
       squareButton.title = recipe.name + ' · HP ' + hp + '/' + recipe.hp + ' · ' + recipe.ability.name;
       const health = element('span', 'craft-health');
@@ -262,14 +274,17 @@ function updateText(id, value) {
 function renderStatus(status) {
   const { turn } = game.position;
   const winner = status.winner ?? opposite(turn);
-  const won = status.type === 'checkmate' || status.type === 'mine' || status.type === 'duel';
+  const won = ['checkmate', 'mine', 'duel', 'hole'].includes(status.type);
   const icon = get('turn-icon');
   icon.closest('.status-card').classList.toggle('alert', status.check || status.type !== 'active');
   icon.replaceChildren(pieceNode('k', won ? winner : turn));
 
   if (won) {
     updateText('status-title', colorName(winner) + ' 승리');
-    const results = { mine: '지뢰 폭발', duel: '결투 패배로 킹을 지킬 수 없게 되었어요.', checkmate: '체크메이트' };
+    const results = {
+      mine: '지뢰 폭발', duel: '결투 패배로 킹을 지킬 수 없게 되었어요.',
+      checkmate: '체크메이트', hole: '구멍 추락으로 킹을 지킬 수 없게 되었어요.',
+    };
     updateText('status-detail', results[status.type]);
   } else if (status.type !== 'active') {
     updateText('status-title', '무승부');
@@ -293,6 +308,7 @@ function renderHistory() {
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
       const event = [
+        ['추락', move?.falls],
         ['타격', move?.hit],
         ['킬러', move?.strike],
         ['폭발', move?.blasts],
@@ -333,6 +349,8 @@ function renderModeNotice(status) {
     catchCount && '거미 ' + catchCount + '마리를 잡았어요.',
     biteCount && '기물 ' + biteCount + '개가 거미로 변했어요.',
   ].filter(Boolean).join(' ');
+  const holeNews = last?.falls?.map(fall => describe(fall.piece) + ' · ' + name(fall.hole) + ' 구멍에 추락').join(' / ');
+  const openedHole = last?.hole === undefined ? '' : name(last.hole) + '에 새 구멍';
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -366,6 +384,8 @@ function renderModeNotice(status) {
       : last?.craft
       ? name(last.to) + '에서 ' + last.craft.name + '을 만들었어요.'
       : '같은 편 기물 두 개를 순서대로 고르면 두 번째 칸에 새 기물이 생겨요. 킹은 재료에서 제외됩니다.',
+    holes: [holeNews, openedHole].filter(Boolean).join(' · ')
+      || '수를 두면 빈칸에 구멍이 생겨요. 구멍을 지나가거나 밟은 기물은 떨어집니다.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -544,6 +564,21 @@ function animatePortal(move, reversed) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
+  const fallen = new Set(move.falls?.map(fall => fall.from));
+  for (const fall of move.falls ?? []) {
+    if (reversed) {
+      slidePiece(fall.hole, fall.from);
+    } else {
+      const piece = pieceNode(fall.piece);
+      piece.classList.add('captured-piece', 'falling-piece');
+      squareAt(fall.hole).append(piece);
+      piece.animate([
+        { transform: moveTransform(fall.from, fall.hole), opacity: 1, offset: 0 },
+        { transform: 'none', opacity: 1, offset: .56 },
+        { transform: 'translateY(18%) scale(.16)', opacity: 0, offset: 1 },
+      ], { duration: 380, easing: 'ease-in' }).onfinish = () => piece.remove();
+    }
+  }
   if (move.craft) {
     if (!reversed) animateBurst(to, '.crafted-piece');
     return;
@@ -585,10 +620,10 @@ function animateMove(move, reversed = false) {
   } else if (move.rolls) {
     animateBilliards(move, reversed);
   } else {
-    if (!fogCovers(from) && !fogCovers(to) && canSlideTo(to)) {
+    if (!fallen.has(from) && !fogCovers(from) && !fogCovers(to) && canSlideTo(to)) {
       slidePiece(reversed ? to : from, reversed ? from : to);
     }
-    if (rookFrom !== undefined && canSlideTo(rookTo)) {
+    if (rookFrom !== undefined && !fallen.has(rookFrom) && canSlideTo(rookTo)) {
       slidePiece(reversed ? rookTo : rookFrom, reversed ? rookFrom : rookTo);
     }
   }
@@ -618,6 +653,12 @@ function animateMove(move, reversed = false) {
       animateBurst(strike.killer, '.strike-mark');
       animateBurst(strike.target, '.strike-mark');
     }
+    if (move.hole !== undefined) {
+      squareAt(move.hole).querySelector('.death-hole').animate(
+        [{ transform: 'scale(.18)', opacity: .25 }, { transform: 'none', opacity: 1 }],
+        { duration: 280, easing: 'ease-out' }
+      );
+    }
   }
 }
 
@@ -637,6 +678,8 @@ function play(from, to, promotion, duelWinner) {
 function finishMove(move) {
   if (!move) return;
   focusedSquare = move.portal?.to ?? (move.hit || move.power ? move.from : move.to);
+  const fall = move.falls?.find(event => event.from === move.from);
+  if (fall) focusedSquare = fall.hole;
   selection = null;
   usingPower = false;
   render(true);
@@ -801,6 +844,7 @@ function reset() {
     reinforcements: mode === 'reinforcements',
     pvp: mode === 'pvp',
     crafting: mode === 'crafting',
+    holes: mode === 'holes',
   });
   perspective = 'w';
   selection = null;

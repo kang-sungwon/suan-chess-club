@@ -31,7 +31,7 @@ const ChessRules = (craftingRules => {
     return { board, turn, rights: rights === '-' ? '' : rights, ep: ep === '-' ? -1 : square(ep), halfmove: Number(halfmove) };
   }
 
-  function attacked(board, index, by, walls, crafted) {
+  function attacked(board, index, by, walls, crafted, holes) {
     const matches = (target, piece) => board[target] === colored(piece, by);
     const pawnRow = by === 'w' ? 1 : -1;
     if (matches(offset(index, pawnRow, -1), 'p') || matches(offset(index, pawnRow, 1), 'p')) return true;
@@ -41,7 +41,7 @@ const ChessRules = (craftingRules => {
       let target = offset(index, dy, dx);
       if (matches(target, 'k')) return true;
       const slider = dy && dx ? 'b' : 'r';
-      while (target !== -1 && !walls?.has(target)) {
+      while (target !== -1 && !walls?.has(target) && !holes?.has(target)) {
         if (board[target]) {
           if (matches(target, slider) || matches(target, 'q')) return true;
           break;
@@ -56,7 +56,7 @@ const ChessRules = (craftingRules => {
   }
 
   function inCheck(position, color = position.turn) {
-    return attacked(position.board, position.board.indexOf(colored('k', color)), opposite(color), wallsOf(position), position.crafted);
+    return attacked(position.board, position.board.indexOf(colored('k', color)), opposite(color), wallsOf(position), position.crafted, position.holes);
   }
 
   function pawnMoves(position, from, push) {
@@ -87,11 +87,11 @@ const ChessRules = (craftingRules => {
   }
 
   function castleMoves(position, from, push) {
-    const { board, turn, rights, stunned, crafted } = position;
+    const { board, turn, rights, stunned, crafted, holes } = position;
     const walls = wallsOf(position);
     const home = turn === 'w' ? 60 : 4;
     const enemy = opposite(turn);
-    if (from !== home || attacked(board, home, enemy, walls, crafted)) return;
+    if (from !== home || attacked(board, home, enemy, walls, crafted, holes)) return;
     const blocked = index => board[index] || walls?.has(index);
 
     for (const side of [1, -1]) {
@@ -104,7 +104,7 @@ const ChessRules = (craftingRules => {
       const transit = board.slice();
       transit[middle] = transit[home];
       transit[home] = null;
-      if (!attacked(transit, middle, enemy, walls, crafted)) push(to, { rookFrom, rookTo: middle });
+      if (!attacked(transit, middle, enemy, walls, crafted, holes)) push(to, { rookFrom, rookTo: middle });
     }
   }
 
@@ -228,6 +228,7 @@ const ChessRules = (craftingRules => {
     const rights = moveRights(position.rights, piece, from, to);
     const halfmove = captured || piece.toLowerCase() === 'p' ? 0 : position.halfmove + 1;
     const next = { board, turn: opposite(turn), rights, ep, halfmove };
+    if (position.holes) next.holes = position.holes;
     if (position.walls) resolveRocks(position, next, capturedAt);
     if (position.crafted) {
       Object.assign(next, copyCraft(position));
@@ -349,7 +350,7 @@ const ChessRules = (craftingRules => {
   }
 
   function legalMoves(position, from) {
-    if (position.mineLoss || position.duelLoss) return [];
+    if (position.mineLoss || position.duelLoss || position.holeLoss) return [];
     const { turn, falling, walls } = position;
     return pseudoMoves(position, from).filter(move => {
       const next = advance(position, move);
@@ -551,8 +552,55 @@ const ChessRules = (craftingRules => {
     return next;
   }
 
+  function holeOnRoute(holes, from, to) {
+    const dy = row(to) - row(from);
+    const dx = file(to) - file(from);
+    if (dx && dy && Math.abs(dx) !== Math.abs(dy)) return holes.has(to) ? to : null;
+    const distance = Math.max(Math.abs(dx), Math.abs(dy));
+    for (let step = 1; step <= distance; step++) {
+      const index = offset(from, Math.sign(dy) * step, Math.sign(dx) * step);
+      if (holes.has(index)) return index;
+    }
+    return null;
+  }
+
+  function holeFalls(position, move) {
+    if (!position.holes?.size) return [];
+    const transfers = [[move.from, move.to]];
+    if (move.rookFrom !== undefined) transfers.push([move.rookFrom, move.rookTo]);
+    return transfers.flatMap(([from, to]) => {
+      const hole = holeOnRoute(position.holes, from, to);
+      return hole === null ? [] : [{ from, hole, piece: position.board[from] }];
+    });
+  }
+
+  function resolveHoles(before, move, falls) {
+    const next = advance(before, move);
+    if (!falls.length) return next;
+    if (falls.some(fall => fall.from === move.from)) {
+      const capturedAt = move.capturedAt ?? move.to;
+      next.board[move.to] = before.board[move.to];
+      next.board[capturedAt] = before.board[capturedAt];
+      next.ep = -1;
+      next.rights = moveRights(before.rights, before.board[move.from], move.from, move.from);
+    }
+    if (falls.some(fall => fall.from === move.rookFrom)) next.board[move.rookTo] = null;
+    next.halfmove = 0;
+    const king = colored('k', before.turn);
+    if (!next.board.includes(king) || inCheck(next, before.turn)) next.holeLoss = before.turn;
+    return next;
+  }
+
+  function growHole(position, random) {
+    const empty = position.board.flatMap((piece, index) => !piece && !position.holes.has(index) ? [index] : []);
+    if (!empty.length) return null;
+    const hole = empty[Math.floor(random() * empty.length)];
+    position.holes = new Set(position.holes).add(hole);
+    return hole;
+  }
+
   function previewMove(position, move) {
-    const next = advance(position, move);
+    const next = position.holes ? resolveHoles(position, move, holeFalls(position, move)) : advance(position, move);
     if (position.portals) usePortal(position, next, move.to);
     if (position.balls) rollBilliards(next, position.balls, move);
     if (position.reserves) {
@@ -568,6 +616,7 @@ const ChessRules = (craftingRules => {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
     const squaresKey = squares => [...squares].sort((a, b) => a - b).join(',');
+    if (position.holes) return chessKey + '|' + squaresKey(position.holes);
     if (position.crafted) {
       const key = [...position.crafted].sort(([a], [b]) => a - b).map(([index, recipe]) =>
         [index, recipe.id, craftHp(position, index), Number(position.craftUsed.has(index))].join(':')
@@ -618,11 +667,12 @@ const ChessRules = (craftingRules => {
   class Chess {
     constructor(fen, {
       walls = false, mines = false, billiards = false, killer = false, spiders = false,
-      portals = false, reinforcements = false, pvp = false, crafting = false, random = Math.random,
+      portals = false, reinforcements = false, pvp = false, crafting = false, holes = false, random = Math.random,
     } = {}) {
       this.rockRandom = walls ? random : null;
       this.spiderRandom = spiders ? random : null;
       this.pvp = pvp;
+      this.holeRandom = holes ? random : null;
       this.position = fromFen(fen);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       else if (mines) {
@@ -646,6 +696,8 @@ const ChessRules = (craftingRules => {
         this.position.reserves = { w: 0, b: 0 };
       } else if (crafting) {
         Object.assign(this.position, copyCraft(this.position));
+      } else if (holes) {
+        this.position.holes = new Set();
       }
       this.history = [];
       this.keys = [positionKey(this.position)];
@@ -654,12 +706,13 @@ const ChessRules = (craftingRules => {
     status(moves = legalMoves(this.position)) {
       if (this.position.mineLoss) return { type: 'mine', check: false, winner: opposite(this.position.mineLoss) };
       if (this.position.duelLoss) return { type: 'duel', check: false, winner: opposite(this.position.duelLoss) };
+      if (this.position.holeLoss) return { type: 'hole', check: false, winner: opposite(this.position.holeLoss) };
       const check = inCheck(this.position);
       if (!moves.length && !legalFusions(this.position, undefined, 1).length && !legalPowers(this.position, undefined, 1).length) {
         return { type: check ? 'checkmate' : 'stalemate', check };
       }
       const { board, walls, crafted } = this.position;
-      const materialDraw = walls || this.pvp || crafted
+      const materialDraw = walls || this.pvp || crafted || this.position.holes
         ? board.every(piece => !piece || piece.toLowerCase() === 'k')
         : insufficientMaterial(board);
       const reserves = this.position.reserves;
@@ -677,6 +730,8 @@ const ChessRules = (craftingRules => {
       const move = moves.find(option => option.from === from && option.to === to && option.promotion === promotion);
       if (!move) return null;
       const before = this.position;
+      const falls = holeFalls(before, move);
+      const fellShort = falls.some(fall => fall.from === from);
       const captured = before.board[move.capturedAt ?? to];
       const hit = durableHit(before, move);
       const needsDuel = this.pvp && captured;
@@ -684,7 +739,9 @@ const ChessRules = (craftingRules => {
       const defenderWon = needsDuel && duelWinner === 'defender';
       const caughtSpiders = before.spiders?.filter(index => index === to || index === move.rookTo);
       const san = notation(before, move, moves, captured || caughtSpiders?.includes(to));
-      this.position = defenderWon ? loseDuel(before, from) : advance(before, move);
+      this.position = defenderWon ? loseDuel(before, from)
+        : before.holes ? resolveHoles(before, move, falls) : advance(before, move);
+      const hole = before.holes ? growHole(this.position, this.holeRandom) : null;
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       const blasts = before.mines ? detonateMines(before, this.position, move) : [];
       const rolls = before.balls ? rollBilliards(this.position, before.balls, move) : null;
@@ -697,7 +754,7 @@ const ChessRules = (craftingRules => {
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
-      const record = { ...move, before, captured: defenderWon || hit ? null : captured, san: san + suffix };
+      const record = { ...move, before, captured: defenderWon || hit || fellShort ? null : captured, san: san + suffix };
       if (blasts.length) record.blasts = blasts;
       if (rolls) record.rolls = rolls;
       if (strike) record.strike = strike;
@@ -707,6 +764,8 @@ const ChessRules = (craftingRules => {
       if (reinforcement) record.reinforcement = reinforcement;
       if (needsDuel) record.duel = duelWinner;
       if (hit) record.hit = hit;
+      if (falls.length) record.falls = falls;
+      if (hole !== null) record.hole = hole;
       this.history.push(record);
       return record;
     }
@@ -745,7 +804,7 @@ const ChessRules = (craftingRules => {
     }
   }
 
-  return { Chess, fromFen, legalMoves, legalFusions, legalPowers, advance, previewMove, craftHp, inCheck, name, square, colorOf, opposite };
+  return { Chess, fromFen, legalMoves, legalFusions, legalPowers, advance, previewMove, craftHp, holeFalls, inCheck, name, square, colorOf, opposite };
 })(typeof module === 'undefined' ? ChessCraft : require('./craft.js'));
 
 if (typeof module !== 'undefined') module.exports = ChessRules;

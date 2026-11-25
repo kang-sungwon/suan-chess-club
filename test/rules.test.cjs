@@ -530,7 +530,7 @@ test('the computer finds a valuable capture and selects a legal reply in every m
   const chosen = chooseMove(freeQueen);
   assert.equal(chosen.from, square('a8'));
   assert.equal(chosen.to, square('a2'));
-  for (const mode of ['classic', 'fog', 'walls', 'mines', 'billiards', 'killer', 'spiders', 'portals', 'reinforcements', 'pvp']) {
+  for (const mode of ['classic', 'fog', 'walls', 'mines', 'billiards', 'killer', 'spiders', 'portals', 'reinforcements', 'pvp', 'holes']) {
     const game = new Chess(undefined, { [mode]: true, random: () => 0.5 });
     play(game, ['a2', 'a3']);
     const reply = chooseMove(game.position);
@@ -660,4 +660,56 @@ test('a crafted shockwave damages an armored target without moving the caster', 
   assert.equal(strike.captured, null);
   assert.equal(game.position.craftHealth.get(square('e6')), 5);
   assert.equal(game.position.board[square('e4')], 'X');
+});
+
+test('death holes appear one at a time on empty squares and undo restores the board', () => {
+  const game = new Chess(undefined, { holes: true, random: () => 0 });
+  const [first, second] = play(game, ['e2', 'e4'], ['e7', 'e5']);
+  assert.equal(first.hole, square('a6'));
+  assert.equal(second.hole, square('e7'));
+  assert.deepEqual([...game.position.holes], ['a6', 'e7'].map(square));
+  game.undo();
+  assert.deepEqual([...game.position.holes], [square('a6')]);
+});
+
+test('a rook falls into the first hole along its path and never reaches the capture', () => {
+  const game = new Chess('7k/8/8/8/p7/8/8/R6K w - - 0 1', { holes: true, random: () => 0 });
+  game.position.holes.add(square('a3'));
+  const before = game.position;
+  const [move] = play(game, ['a1', 'a4']);
+  assert.deepEqual(move.falls, [{ from: square('a1'), hole: square('a3'), piece: 'R' }]);
+  assert.equal(move.captured, null);
+  assert.equal(game.position.board[square('a4')], 'p');
+  assert.equal(game.position.board[square('a1')], null);
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('a knight ignores holes it jumps over, but falls on a hole at its landing square', () => {
+  const game = new Chess('7k/8/8/8/8/8/P7/1N5K w - - 0 1', { holes: true, random: () => 0 });
+  game.position.holes.add(square('b2'));
+  assert.equal(play(game, ['b1', 'c3'])[0].falls, undefined);
+  play(game, ['h8', 'h7']);
+  game.position.holes.add(square('e4'));
+  assert.equal(play(game, ['c3', 'e4'])[0].falls[0].hole, square('e4'));
+  assert.equal(game.position.board[square('e4')], null);
+});
+
+test('a king falling into a hole loses, and long-range checks cannot cross holes', () => {
+  const game = new Chess('7k/8/8/8/8/8/8/R3K3 w - - 0 1', { holes: true });
+  game.position.holes.add(square('e2'));
+  play(game, ['e1', 'e2']);
+  assert.deepEqual(game.status(), { type: 'hole', check: false, winner: 'b' });
+  const shield = new Chess('r6k/8/8/8/8/8/8/K7 w - - 0 1', { holes: true });
+  shield.position.holes.add(square('a4'));
+  assert.equal(shield.status().check, false);
+});
+
+test('a castling rook falls if its own path crosses a hole', () => {
+  const game = new Chess('7k/8/8/8/8/8/8/R3K3 w Q - 0 1', { holes: true });
+  game.position.holes.add(square('b1'));
+  const [move] = play(game, ['e1', 'c1']);
+  assert.deepEqual(move.falls, [{ from: square('a1'), hole: square('b1'), piece: 'R' }]);
+  assert.equal(game.position.board[square('c1')], 'K');
+  assert.equal(game.position.board[square('d1')], null);
 });

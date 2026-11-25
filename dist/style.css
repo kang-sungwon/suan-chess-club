@@ -663,3 +663,15 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
   box-shadow: 0 0 8px #649ba4;
   pointer-events: none;
 }
+
+.death-hole {
+  width: 82%;
+  height: 66%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 42%, #0a0b10 37%, #201d2d 62%, #504355 75%, #745c6a 85%, transparent 90%);
+  box-shadow: inset 0 2px 3px #473a4e;
+  pointer-events: none;
+}
+.hole-new .death-hole { box-shadow: 0 0 0 2px #ddab86, inset 0 2px 3px #473a4e; }
+.square.hole-risk { box-shadow: inset 0 0 0 3px #a7444e; }
+.square .falling-piece { z-index: 5; }
