@@ -434,3 +434,63 @@ test('reinforcements wait until their own pawn starting rank has space', () => {
   assert.equal(game.position.board[square('b2')], 'P');
   assert.equal(game.position.reserves.w, 0);
 });
+
+test('PvP captures wait for the duel and the attacking winner takes the square', () => {
+  const game = new Chess('7k/8/8/8/3pP3/3R4/8/K7 w - - 0 1', { pvp: true });
+  const before = game.position;
+  assert.equal(game.play(square('d3'), square('d4')), null);
+  assert.equal(game.position, before);
+  assert.equal(game.history.length, 0);
+  const move = game.play(square('d3'), square('d4'), undefined, 'attacker');
+  assert.equal(move.duel, 'attacker');
+  assert.equal(game.position.board[square('d4')], 'R');
+  assert.equal(game.position.board[square('d3')], null);
+  assert.equal(game.position.turn, 'b');
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('a winning PvP defender stays on the board and the attacker disappears', () => {
+  const game = new Chess('7k/8/8/8/3pP3/3R4/8/K7 w - - 0 1', { pvp: true });
+  const move = game.play(square('d3'), square('d4'), undefined, 'defender');
+  assert.equal(move.duel, 'defender');
+  assert.equal(move.captured, null);
+  assert.equal(game.position.board[square('d4')], 'p');
+  assert.equal(game.position.board[square('d3')], null);
+  assert.equal(game.position.turn, 'b');
+});
+
+test('when an attacking king loses the PvP duel the opposing side wins', () => {
+  const game = new Chess('7k/8/8/8/8/8/4p3/4K3 w - - 0 1', { pvp: true });
+  assert.ok(game.play(square('e1'), square('e2'), undefined, 'defender'));
+  assert.deepEqual(game.status(), { type: 'duel', check: false, winner: 'b' });
+  assert.equal(game.position.board[square('e2')], 'p');
+});
+
+test('arena weapons follow the piece and a winning action deals that weapon’s damage', () => {
+  const { Duel } = require('../dist/duel.js');
+  const duel = new Duel('K', 'p');
+  assert.equal(duel.gear[0].name, '신의 레이저');
+  assert.equal(duel.gear[1].name, '칼');
+  assert.equal(duel.choose('attack'), true);
+  assert.deepEqual(duel.health, [30, 30]);
+  assert.equal(duel.choose('feint'), true);
+  assert.deepEqual(duel.health, [30, 14]);
+  assert.equal(duel.nextRound(), true);
+  duel.choose('attack');
+  duel.choose('feint');
+  assert.equal(duel.winner, 'attacker');
+  assert.equal(duel.nextRound(), false);
+});
+
+test('same actions deal chip damage to both and a tied duel goes to the defender', () => {
+  const { Duel } = require('../dist/duel.js');
+  const duel = new Duel('P', 'p');
+  for (let round = 1; round <= 5; round++) {
+    duel.choose('guard');
+    duel.choose('guard');
+    assert.deepEqual(duel.health, [30 - round * 5, 30 - round * 5]);
+    if (round < 5) assert.equal(duel.nextRound(), true);
+  }
+  assert.equal(duel.winner, 'defender');
+});

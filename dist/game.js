@@ -26,6 +26,7 @@ const drawReasons = {
 };
 const colorName = color => color === 'w' ? '백' : '흑';
 const colorClass = color => color === 'w' ? 'white' : 'black';
+const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, colorName, colorOf });
 
 let game = new Chess();
 let mode = 'classic';
@@ -66,9 +67,11 @@ function renderPlayer(id, color, status) {
   const label = element('span', 'player-name', colorName(color));
   if (active) label.setAttribute('aria-label', colorName(color) + ' 차례');
 
-  const taken = game.history
-    .filter(move => move.before.turn === color && move.captured && !fogCovers(move.capturedAt ?? move.to))
-    .map(move => move.captured);
+  const taken = game.history.flatMap(move => {
+    if (move.duel === 'defender' && opposite(move.before.turn) === color) return [move.before.board[move.from]];
+    if (move.before.turn === color && move.captured && !fogCovers(move.capturedAt ?? move.to)) return [move.captured];
+    return [];
+  });
   const captures = element('span', 'captures');
   if (taken.length) {
     captures.setAttribute('role', 'img');
@@ -212,14 +215,15 @@ function updateText(id, value) {
 function renderStatus(status) {
   const { turn } = game.position;
   const winner = status.winner ?? opposite(turn);
-  const won = status.type === 'checkmate' || status.type === 'mine';
+  const won = status.type === 'checkmate' || status.type === 'mine' || status.type === 'duel';
   const icon = get('turn-icon');
   icon.closest('.status-card').classList.toggle('alert', status.check || status.type !== 'active');
   icon.replaceChildren(pieceNode('k', won ? winner : turn));
 
   if (won) {
     updateText('status-title', colorName(winner) + ' 승리');
-    updateText('status-detail', status.type === 'mine' ? '지뢰 폭발' : '체크메이트');
+    const results = { mine: '지뢰 폭발', duel: '결투 패배로 킹을 지킬 수 없게 되었어요.', checkmate: '체크메이트' };
+    updateText('status-detail', results[status.type]);
   } else if (status.type !== 'active') {
     updateText('status-title', '무승부');
     updateText('status-detail', drawReasons[status.type]);
@@ -246,6 +250,7 @@ function renderHistory() {
         ['밀림', move?.rolls?.some(step => step.pushed)],
         ['포털', move?.portal],
         ['지원군', move?.reinforcement],
+        ['결투', move?.duel],
       ].find(([, happened]) => happened)?.[0];
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
         ? '안개 속'
@@ -300,6 +305,9 @@ function renderModeNotice(status) {
       : reserves?.w || reserves?.b
         ? '대기 중인 폰 · 백 ' + reserves.w + '개, 흑 ' + reserves.b + '개. 자기 차례에 시작 줄의 빈칸으로 나옵니다.'
         : '상대 기물을 잡으면 자기 폰 시작 줄의 빈칸에 폰 한 개가 등장해요.',
+    pvp: last?.duel
+      ? (last.duel === 'attacker' ? '공격 기물' : '방어 기물') + '이 결투에서 이겨 체스판에 남았어요.'
+      : '상대 기물을 잡으려 하면 두 기물이 결투장으로 이동해요.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -459,6 +467,14 @@ function animatePortal(move, reversed) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
+  if (move.duel === 'defender' && !reversed) {
+    const ghost = pieceNode(move.before.board[from]);
+    ghost.classList.add('captured-piece');
+    squareAt(from).prepend(ghost);
+    const fade = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.65)' }], { duration: 240 });
+    fade.onfinish = () => ghost.remove();
+    return;
+  }
   const canSlideTo = index => reversed || (
     !blasts.includes(index) && index !== strike?.killer && !spiderTurns?.some(step => step.bitten === index)
   );
@@ -503,8 +519,17 @@ function animateMove(move, reversed = false) {
   }
 }
 
-function play(from, to, promotion) {
-  const move = game.play(from, to, promotion);
+function play(from, to, promotion, duelWinner) {
+  if (mode === 'pvp' && !duelWinner) {
+    const position = game.position;
+    const option = legalMoves(position, from).find(candidate => candidate.to === to && candidate.promotion === promotion);
+    const defender = option && position.board[option.capturedAt ?? to];
+    if (defender) {
+      startDuel(position.board[from], defender, winner => play(from, to, promotion, winner));
+      return;
+    }
+  }
+  const move = game.play(from, to, promotion, duelWinner);
   if (!move) return;
   focusedSquare = move.portal?.to ?? to;
   selection = null;
@@ -598,6 +623,7 @@ function reset() {
     spiders: mode === 'spiders',
     portals: mode === 'portals',
     reinforcements: mode === 'reinforcements',
+    pvp: mode === 'pvp',
   });
   perspective = 'w';
   selection = null;

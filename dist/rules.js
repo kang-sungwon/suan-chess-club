@@ -179,7 +179,7 @@ const ChessRules = (() => {
   }
 
   function legalMoves(position, from) {
-    if (position.mineLoss) return [];
+    if (position.mineLoss || position.duelLoss) return [];
     const { turn, falling, walls } = position;
     return pseudoMoves(position, from).filter(move => {
       const next = advance(position, move);
@@ -370,6 +370,17 @@ const ChessRules = (() => {
     return { to, side };
   }
 
+  function loseDuel(before, from) {
+    const { turn, board: original } = before;
+    const attacker = original[from];
+    const board = original.slice();
+    board[from] = null;
+    const next = { ...before, board, turn: opposite(turn), ep: -1, halfmove: 0 };
+    next.rights = moveRights(before.rights, attacker, from, from);
+    if (attacker.toLowerCase() === 'k' || inCheck(next, turn)) next.duelLoss = turn;
+    return next;
+  }
+
   function positionKey(position) {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
@@ -418,10 +429,11 @@ const ChessRules = (() => {
   class Chess {
     constructor(fen, {
       walls = false, mines = false, billiards = false, killer = false, spiders = false,
-      portals = false, reinforcements = false, random = Math.random,
+      portals = false, reinforcements = false, pvp = false, random = Math.random,
     } = {}) {
       this.rockRandom = walls ? random : null;
       this.spiderRandom = spiders ? random : null;
+      this.pvp = pvp;
       this.position = fromFen(fen);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       else if (mines) {
@@ -450,10 +462,11 @@ const ChessRules = (() => {
 
     status(moves = legalMoves(this.position)) {
       if (this.position.mineLoss) return { type: 'mine', check: false, winner: opposite(this.position.mineLoss) };
+      if (this.position.duelLoss) return { type: 'duel', check: false, winner: opposite(this.position.duelLoss) };
       const check = inCheck(this.position);
       if (!moves.length) return { type: check ? 'checkmate' : 'stalemate', check };
       const { board, walls } = this.position;
-      const materialDraw = walls
+      const materialDraw = walls || this.pvp
         ? board.every(piece => !piece || piece.toLowerCase() === 'k')
         : insufficientMaterial(board);
       const reserves = this.position.reserves;
@@ -465,16 +478,19 @@ const ChessRules = (() => {
       return { type: 'active', check };
     }
 
-    play(from, to, promotion) {
+    play(from, to, promotion, duelWinner) {
       const moves = legalMoves(this.position);
       if (this.status(moves).type !== 'active') return null;
       const move = moves.find(option => option.from === from && option.to === to && option.promotion === promotion);
       if (!move) return null;
       const before = this.position;
       const captured = before.board[move.capturedAt ?? to];
+      const needsDuel = this.pvp && captured;
+      if (needsDuel && duelWinner !== 'attacker' && duelWinner !== 'defender') return null;
+      const defenderWon = needsDuel && duelWinner === 'defender';
       const caughtSpiders = before.spiders?.filter(index => index === to || index === move.rookTo);
       const san = notation(before, move, moves, captured || caughtSpiders?.includes(to));
-      this.position = advance(before, move);
+      this.position = defenderWon ? loseDuel(before, from) : advance(before, move);
       if (this.rockRandom) this.position = warnOfRocks(this.position, this.rockRandom);
       const blasts = before.mines ? detonateMines(before, this.position, move) : [];
       const rolls = before.balls ? rollBilliards(this.position, before.balls, move) : null;
@@ -487,7 +503,7 @@ const ChessRules = (() => {
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
-      const record = { ...move, before, captured, san: san + suffix };
+      const record = { ...move, before, captured: defenderWon ? null : captured, san: san + suffix };
       if (blasts.length) record.blasts = blasts;
       if (rolls) record.rolls = rolls;
       if (strike) record.strike = strike;
@@ -495,6 +511,7 @@ const ChessRules = (() => {
       if (caughtSpiders?.length) record.caughtSpiders = caughtSpiders;
       if (portal) record.portal = portal;
       if (reinforcement) record.reinforcement = reinforcement;
+      if (needsDuel) record.duel = duelWinner;
       this.history.push(record);
       return record;
     }
