@@ -7,18 +7,18 @@ const ChessCraft = (() => {
     b: { name: '비숍', form: 'm', movement: '비숍처럼 대각선으로 이동', trait: '측면 도약', detail: '좌우로 두 칸 도약' },
     r: { name: '룩', form: 'g', movement: '룩처럼 가로·세로로 이동', trait: '후방 도약', detail: '뒤로 두 칸 도약' },
     q: { name: '퀸', form: 'c', movement: '퀸처럼 가로·세로·대각선으로 이동', trait: '직선 돌파', detail: '가로·세로로 세 칸 도약' },
-    l: { name: '창병', glyph: '창', movement: '앞으로 최대 세 칸 이동', trait: '창 돌파', detail: '앞으로 세 칸, 옆으로 두 칸 떨어진 곳으로 도약' },
-    s: { name: '척후', glyph: '척', movement: '모든 방향으로 한 칸 이동', trait: '장거리 정찰', detail: '세 칸과 한 칸을 조합한 긴 ㄱ자 도약' },
-    m: { name: '마도사', glyph: '마', movement: '대각선 두 칸 또는 가로·세로 한 칸 이동', trait: '마력 도약', detail: '대각선으로 세 칸 도약' },
-    g: { name: '수호자', glyph: '수', movement: '가로·세로 두 칸 또는 대각선 한 칸 이동', trait: '수호 반격', detail: '뒤로 세 칸, 옆으로 두 칸 떨어진 곳으로 도약' },
-    c: { name: '지휘관', glyph: '지', movement: '대각선 세 칸 또는 가로·세로 두 칸 이동', trait: '전술 도약', detail: '가로·세로로 네 칸 도약' },
+    l: { name: '창병', movement: '앞으로 최대 세 칸 이동', trait: '창 돌파', detail: '앞으로 세 칸, 옆으로 두 칸 떨어진 곳으로 도약' },
+    s: { name: '척후', movement: '모든 방향으로 한 칸 이동', trait: '장거리 정찰', detail: '세 칸과 한 칸을 조합한 긴 ㄱ자 도약' },
+    m: { name: '마도사', movement: '대각선 두 칸 또는 가로·세로 한 칸 이동', trait: '마력 도약', detail: '대각선으로 세 칸 도약' },
+    g: { name: '수호자', movement: '가로·세로 두 칸 또는 대각선 한 칸 이동', trait: '수호 반격', detail: '뒤로 세 칸, 옆으로 두 칸 떨어진 곳으로 도약' },
+    c: { name: '지휘관', movement: '대각선 세 칸 또는 가로·세로 두 칸 이동', trait: '전술 도약', detail: '가로·세로로 네 칸 도약' },
   };
   const ids = Object.keys(families);
   const recipes = new Map(ids.flatMap(first => ids.map(second => {
     const id = first + second;
     const family = families[first].form ?? first;
     return [id, {
-      id, first, second, family, glyph: families[family].glyph,
+      id, first, second, family,
       name: families[first].name + '형 ' + families[second].trait,
       movement: families[first].movement,
       technique: families[second].detail,

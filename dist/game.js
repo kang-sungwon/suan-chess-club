@@ -59,8 +59,13 @@ function element(tag, className, value) {
 }
 
 function pieceNode(piece, color = colorOf(piece), recipe = null) {
-  const icon = element('span', 'piece ' + colorClass(color), recipe?.glyph ?? pieceInfo[piece.toLowerCase()][0]);
-  if (recipe) icon.classList.add('crafted-piece');
+  const icon = element('span', 'piece ' + colorClass(color));
+  if (recipe) {
+    icon.classList.add('crafted-piece');
+    icon.append(ChessCraftArt.create(recipe, color));
+  } else {
+    icon.textContent = pieceInfo[piece.toLowerCase()][0];
+  }
   icon.setAttribute('aria-hidden', 'true');
   return icon;
 }
@@ -81,15 +86,20 @@ function renderPlayer(id, color, status) {
   if (active) label.setAttribute('aria-label', playerName + ' 차례');
 
   const taken = game.history.flatMap(move => {
-    if (move.duel === 'defender' && opposite(move.before.turn) === color) return [move.before.board[move.from]];
-    if (move.before.turn === color && move.captured && !fogCovers(move.capturedAt ?? move.to)) return [move.captured];
+    if (move.duel === 'defender' && opposite(move.before.turn) === color) {
+      return [{ piece: move.before.board[move.from] }];
+    }
+    const capturedAt = move.capturedAt ?? move.to;
+    if (move.before.turn === color && move.captured && !fogCovers(capturedAt)) {
+      return [{ piece: move.captured, recipe: move.before.crafted?.get(capturedAt) }];
+    }
     return [];
   });
   const captures = element('span', 'captures');
   if (taken.length) {
     captures.setAttribute('role', 'img');
-    captures.setAttribute('aria-label', '잡은 기물 ' + taken.map(describe).join(', '));
-    captures.append(...taken.map(piece => pieceNode(piece)));
+    captures.setAttribute('aria-label', '잡은 기물 ' + taken.map(({ piece, recipe }) => describe(piece, recipe)).join(', '));
+    captures.append(...taken.map(({ piece, recipe }) => pieceNode(piece, colorOf(piece), recipe)));
   }
   player.replaceChildren(avatar, label, captures);
 }
@@ -682,11 +692,13 @@ function renderRecipes() {
   const first = recipePicker.value;
   const rows = [...ChessCraft.recipes.values()].filter(recipe => recipe.first === first).map(recipe => {
     const row = element('li');
-    row.append(
+    const copy = element('div', 'recipe-copy');
+    copy.append(
       element('strong', '', ChessCraft.families[recipe.first].name + ' + ' + ChessCraft.families[recipe.second].name),
       element('span', 'recipe-result', recipe.name),
       element('p', '', recipe.movement + ' · ' + recipe.technique),
     );
+    row.append(ChessCraftArt.create(recipe, 'w'), copy);
     return row;
   });
   get('recipe-list').replaceChildren(...rows);
