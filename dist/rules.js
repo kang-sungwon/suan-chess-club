@@ -332,6 +332,44 @@ const ChessRules = (() => {
     return turns;
   }
 
+  function usePortal(before, next, from) {
+    next.portals = before.portals;
+    if (!next.portals.includes(from)) return null;
+    const to = next.portals.find(index => index !== from);
+    if (next.board[to]) return null;
+
+    const board = next.board.slice();
+    board[to] = board[from];
+    board[from] = null;
+    if (inCheck({ ...next, board }, before.turn)) return null;
+    next.board = board;
+    next.ep = -1;
+    return { from, to };
+  }
+
+  function deployReinforcement(before, next, move, captured) {
+    const side = before.turn;
+    next.reserves = { ...before.reserves };
+    if (captured) next.reserves[side]++;
+    if (!next.reserves[side]) return null;
+
+    const start = side === 'w' ? 48 : 8;
+    let to = -1;
+    let nearest = 8;
+    for (let column = 0; column < 8; column++) {
+      const distance = Math.abs(file(move.to) - column);
+      if (next.board[start + column] || distance >= nearest) continue;
+      to = start + column;
+      nearest = distance;
+    }
+    if (to === -1) return null;
+
+    next.board[to] = colored('p', side);
+    next.reserves[side]--;
+    next.halfmove = 0;
+    return { to, side };
+  }
+
   function positionKey(position) {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
@@ -341,6 +379,7 @@ const ChessRules = (() => {
     }
     if (position.killer !== undefined) return chessKey + '|' + (position.killer ?? '-');
     if (position.spiders) return chessKey + '|' + position.spiders.join(',');
+    if (position.reserves) return [chessKey, position.reserves.w, position.reserves.b].join('|');
     if (position.mines) return chessKey + '|' + squaresKey(position.mines);
     if (!position.walls) return chessKey;
     const stunnedKey = [...position.stunned].sort(([a], [b]) => a - b).map(([index, turns]) => index + ':' + turns);
@@ -377,7 +416,10 @@ const ChessRules = (() => {
   }
 
   class Chess {
-    constructor(fen, { walls = false, mines = false, billiards = false, killer = false, spiders = false, random = Math.random } = {}) {
+    constructor(fen, {
+      walls = false, mines = false, billiards = false, killer = false, spiders = false,
+      portals = false, reinforcements = false, random = Math.random,
+    } = {}) {
       this.rockRandom = walls ? random : null;
       this.spiderRandom = spiders ? random : null;
       this.position = fromFen(fen);
@@ -397,6 +439,10 @@ const ChessRules = (() => {
         this.position.killer = candidates[Math.floor(random() * candidates.length)] ?? null;
       } else if (spiders) {
         this.position.spiders = [square('d4'), square('e5')];
+      } else if (portals) {
+        this.position.portals = [square('d4'), square('e5')];
+      } else if (reinforcements) {
+        this.position.reserves = { w: 0, b: 0 };
       }
       this.history = [];
       this.keys = [positionKey(this.position)];
@@ -410,7 +456,10 @@ const ChessRules = (() => {
       const materialDraw = walls
         ? board.every(piece => !piece || piece.toLowerCase() === 'k')
         : insufficientMaterial(board);
-      if (materialDraw && !this.position.mines?.size) return { type: 'material', check };
+      const reserves = this.position.reserves;
+      if (materialDraw && !this.position.mines?.size && !reserves?.w && !reserves?.b) {
+        return { type: 'material', check };
+      }
       if (this.position.halfmove >= 100) return { type: 'fifty', check };
       if (this.keys.filter(key => key === this.keys.at(-1)).length >= 3) return { type: 'repetition', check };
       return { type: 'active', check };
@@ -433,6 +482,8 @@ const ChessRules = (() => {
       const survivors = before.spiders?.filter(index => !caughtSpiders.includes(index));
       const spiderTurns = survivors ? roamSpiders(this.position, survivors, move, this.spiderRandom) : null;
       if (caughtSpiders?.length) this.position.halfmove = 0;
+      const portal = before.portals ? usePortal(before, this.position, to) : null;
+      const reinforcement = before.reserves ? deployReinforcement(before, this.position, move, captured) : null;
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
@@ -442,6 +493,8 @@ const ChessRules = (() => {
       if (strike) record.strike = strike;
       if (spiderTurns) record.spiderTurns = spiderTurns;
       if (caughtSpiders?.length) record.caughtSpiders = caughtSpiders;
+      if (portal) record.portal = portal;
+      if (reinforcement) record.reinforcement = reinforcement;
       this.history.push(record);
       return record;
     }

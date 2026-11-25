@@ -226,6 +226,25 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   background: #a6bf86;
   box-shadow: inset 0 0 0 2px #506e3e;
 }
+.square.reinforced-square {
+  background: #a8ca98;
+  box-shadow: inset 0 0 0 2px #4e7b58;
+}
+.portal-ring {
+  --portal-ink: #137f92;
+  --portal-halo: #a2f3ec;
+  position: absolute;
+  width: 76%;
+  height: 65%;
+  border: 3px solid var(--portal-ink);
+  border-radius: 50%;
+  box-shadow: 0 0 7px var(--portal-halo), inset 0 0 8px var(--portal-halo);
+  pointer-events: none;
+}
+.portal-ring[data-portal="1"] { --portal-ink: #7e4a94; --portal-halo: #f6c7f2; }
+.portal-arrival .portal-ring { border-width: 4px; }
+.square:has(> .portal-ring) > .piece { position: relative; z-index: 1; }
+.square:has(> .portal-ring) > .piece.in-motion { z-index: 3; }
 .square.bite-square {
   background: #aa83a4;
   box-shadow: inset 0 0 0 2px #6a436b;

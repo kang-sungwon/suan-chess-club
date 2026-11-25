@@ -85,7 +85,7 @@ function renderBoard(moves, status) {
   const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
   const caughtSpiders = new Set(last?.caughtSpiders);
   const fragment = document.createDocumentFragment();
-  const { board: position, turn, walls, falling, stunned, balls, spiders } = game.position;
+  const { board: position, turn, walls, falling, stunned, balls, spiders, portals } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
@@ -99,6 +99,9 @@ function renderBoard(moves, status) {
     const ballIndex = balls?.findIndex(ball => ball.index === index) ?? -1;
     const spiderHere = spiders?.includes(index);
     const bitten = bites.has(index);
+    const portalIndex = portals?.indexOf(index) ?? -1;
+    const emerged = last?.portal?.to === index;
+    const reinforced = last?.reinforcement?.to === index;
     const wall = walls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
@@ -115,6 +118,8 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('blast-square', Boolean(blast));
     squareButton.classList.toggle('strike-square', eliminated);
     squareButton.classList.toggle('bite-square', bitten);
+    squareButton.classList.toggle('portal-arrival', emerged);
+    squareButton.classList.toggle('reinforced-square', reinforced);
     squareButton.classList.toggle('spider-caught', caughtSpiders.has(index));
     squareButton.classList.toggle('rock-warning', Boolean(warning));
     squareButton.classList.toggle('selected', index === selection);
@@ -130,6 +135,9 @@ function renderBoard(moves, status) {
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
       spiderHere && (bitten ? '변한 거미' : '거미'),
       caughtSpiders.has(index) && '거미를 잡은 칸',
+      portalIndex >= 0 && '포털',
+      emerged && '순간이동 도착',
+      reinforced && '지원군 도착',
       warning && '낙석 예정',
       piece && describe(piece),
       stunTurns && '기절 ' + stunTurns + '턴 남음',
@@ -140,6 +148,12 @@ function renderBoard(moves, status) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece));
+    if (portalIndex >= 0) {
+      const portal = element('span', 'portal-ring');
+      portal.dataset.portal = portalIndex;
+      portal.setAttribute('aria-hidden', 'true');
+      squareButton.append(portal);
+    }
     if (ballIndex >= 0) {
       const marker = element('span', 'pool-ball');
       marker.dataset.ball = ballIndex;
@@ -224,14 +238,18 @@ function renderHistory() {
     row.append(element('span', '', String(index / 2 + 1)));
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
-      const event = move?.strike ? ' · 킬러'
-        : move?.blasts ? ' · 폭발'
-        : move?.caughtSpiders ? ' · 거미 잡기'
-        : move?.spiderTurns?.some(step => step.bitten !== null) ? ' · 변신'
-        : move?.rolls?.some(step => step.pushed) ? ' · 밀림' : '';
+      const event = [
+        ['킬러', move?.strike],
+        ['폭발', move?.blasts],
+        ['거미 잡기', move?.caughtSpiders],
+        ['변신', move?.spiderTurns?.some(step => step.bitten !== null)],
+        ['밀림', move?.rolls?.some(step => step.pushed)],
+        ['포털', move?.portal],
+        ['지원군', move?.reinforcement],
+      ].find(([, happened]) => happened)?.[0];
       const label = move && (fogCovers(move.from) || fogCovers(move.to)
         ? '안개 속'
-        : move.san + event);
+        : move.san + (event ? ' · ' + event : ''));
       row.append(element('span', moveIndex === history.length - 1 ? 'recent' : '', label));
     }
     rows.push(row);
@@ -246,11 +264,13 @@ function renderHistory() {
 function renderModeNotice(status) {
   modeNotice.hidden = mode === 'classic' || (mode === 'walls' && status.type !== 'active');
   if (modeNotice.hidden) return;
-  const { falling, mines, spiders } = game.position;
+  const { falling, mines, spiders, reserves } = game.position;
   const last = game.history.at(-1);
   const pushes = last?.rolls?.flatMap(step => step.pushed ? [step.pushed] : []) ?? [];
   const push = pushes.at(-1);
   const strike = last?.strike;
+  const portal = last?.portal;
+  const reinforcement = last?.reinforcement;
   const biteCount = last?.spiderTurns?.filter(step => step.bitten !== null).length ?? 0;
   const catchCount = last?.caughtSpiders?.length ?? 0;
   const spiderNews = [
@@ -272,6 +292,14 @@ function renderModeNotice(status) {
     spiders: spiderNews
       ? spiderNews + ' 현재 거미 ' + spiders?.length + '마리'
       : '거미 ' + spiders?.length + '마리 · 거미가 있는 칸으로 이동해 잡으세요. 킹·퀸·룩은 물려도 변하지 않아요.',
+    portals: portal
+      ? '기물이 ' + name(portal.from) + '에서 ' + name(portal.to) + '로 순간이동했어요.'
+      : '포털 칸에 도착하면 연결된 빈칸으로 순간이동해요.',
+    reinforcements: reinforcement
+      ? colorName(reinforcement.side) + ' 폰 지원군이 ' + name(reinforcement.to) + '에 도착했어요.'
+      : reserves?.w || reserves?.b
+        ? '대기 중인 폰 · 백 ' + reserves.w + '개, 흑 ' + reserves.b + '개. 자기 차례에 시작 줄의 빈칸으로 나옵니다.'
+        : '상대 기물을 잡으면 자기 폰 시작 줄의 빈칸에 폰 한 개가 등장해요.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -409,13 +437,34 @@ function animateSpiders(turns, reversed) {
   }
 }
 
+function animatePortal(move, reversed) {
+  const { from, portal } = move;
+  const route = [
+    { square: from, opacity: 1, offset: 0 },
+    { square: portal.from, opacity: 1, offset: .42 },
+    { square: portal.from, opacity: 0, offset: .54 },
+    { square: portal.to, opacity: 0, offset: .56 },
+    { square: portal.to, opacity: 1, offset: 1 },
+  ];
+  const end = reversed ? from : portal.to;
+  if (reversed) route.reverse();
+  const frames = route.map(({ square, opacity, offset }) => ({
+    transform: moveTransform(square, end),
+    opacity,
+    offset: reversed ? 1 - offset : offset,
+  }));
+  animatePiece(squareAt(end).querySelector('.piece'), frames, { duration: 480 });
+}
+
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
   const canSlideTo = index => reversed || (
     !blasts.includes(index) && index !== strike?.killer && !spiderTurns?.some(step => step.bitten === index)
   );
-  if (move.rolls) {
+  if (move.portal) {
+    animatePortal(move, reversed);
+  } else if (move.rolls) {
     animateBilliards(move, reversed);
   } else {
     if (!fogCovers(from) && !fogCovers(to) && canSlideTo(to)) {
@@ -439,6 +488,12 @@ function animateMove(move, reversed = false) {
     animateRocks(move.before.falling);
   }
   if (spiderTurns) animateSpiders(spiderTurns, reversed);
+  if (!reversed && move.reinforcement) {
+    squareAt(move.reinforcement.to).querySelector('.piece').animate(
+      [{ opacity: 0, transform: 'translateY(25%) scale(.75)' }, { opacity: 1, transform: 'none' }],
+      { delay: 180, duration: 240, easing: 'ease-out', fill: 'backwards' }
+    );
+  }
   if (!reversed) {
     for (const index of blasts) animateBurst(index, '.blast-mark');
     if (strike) {
@@ -451,7 +506,7 @@ function animateMove(move, reversed = false) {
 function play(from, to, promotion) {
   const move = game.play(from, to, promotion);
   if (!move) return;
-  focusedSquare = to;
+  focusedSquare = move.portal?.to ?? to;
   selection = null;
   render(true);
   animateMove(move);
@@ -541,6 +596,8 @@ function reset() {
     billiards: mode === 'billiards',
     killer: mode === 'killer',
     spiders: mode === 'spiders',
+    portals: mode === 'portals',
+    reinforcements: mode === 'reinforcements',
   });
   perspective = 'w';
   selection = null;

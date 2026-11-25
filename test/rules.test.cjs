@@ -387,3 +387,50 @@ test('pawns can capture a spider diagonally and capturing the last spider ends t
   play(game, ['h8', 'g8']);
   assert.deepEqual(game.position.spiders, []);
 });
+
+test('a piece landing on a portal emerges at the other end and undo restores it', () => {
+  const game = new Chess(undefined, { portals: true });
+  const before = game.position;
+  const [move] = play(game, ['d2', 'd4']);
+  assert.deepEqual(move.portal, { from: square('d4'), to: square('e5') });
+  assert.equal(game.position.board[square('d4')], null);
+  assert.equal(game.position.board[square('e5')], 'P');
+  assert.equal(game.position.ep, -1);
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('a portal stays inactive if the exit is occupied or teleporting would expose the king', () => {
+  const occupied = new Chess('7k/8/8/4p3/8/8/3P4/K7 w - - 0 1', { portals: true });
+  assert.equal(play(occupied, ['d2', 'd4'])[0].portal, undefined);
+  assert.equal(occupied.position.board[square('d4')], 'P');
+  assert.equal(occupied.position.board[square('e5')], 'p');
+
+  const shield = new Chess('7k/8/8/8/K6r/8/3R4/8 w - - 0 1', { portals: true });
+  assert.equal(play(shield, ['d2', 'd4'])[0].portal, undefined);
+  assert.equal(shield.position.board[square('d4')], 'R');
+});
+
+test('capturing an enemy piece deploys a reserve pawn and undo removes it', () => {
+  const game = new Chess(undefined, { reinforcements: true });
+  play(game, ['e2', 'e4'], ['d7', 'd5']);
+  const before = game.position;
+  const [move] = play(game, ['e4', 'd5']);
+  assert.deepEqual(move.reinforcement, { to: square('e2'), side: 'w' });
+  assert.equal(game.position.board[square('e2')], 'P');
+  assert.equal(game.position.board[square('d5')], 'P');
+  assert.deepEqual(game.position.reserves, { w: 0, b: 0 });
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('reinforcements wait until their own pawn starting rank has space', () => {
+  const game = new Chess('7k/8/8/8/3p4/3R4/PPPPPPPP/K7 w - - 0 1', { reinforcements: true });
+  assert.equal(play(game, ['d3', 'd4'])[0].reinforcement, undefined);
+  assert.deepEqual(game.position.reserves, { w: 1, b: 0 });
+  play(game, ['h8', 'h7']);
+  assert.deepEqual(game.position.reserves, { w: 1, b: 0 });
+  assert.deepEqual(play(game, ['b2', 'b3'])[0].reinforcement, { to: square('b2'), side: 'w' });
+  assert.equal(game.position.board[square('b2')], 'P');
+  assert.equal(game.position.reserves.w, 0);
+});
