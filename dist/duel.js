@@ -20,7 +20,7 @@ const ChessDuels = (() => {
   };
   const aliases = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', r: 'KeyR', ㅈ: 'KeyW', ㅁ: 'KeyA', ㄴ: 'KeyS', ㅇ: 'KeyD', ㄱ: 'KeyR' };
   const actions = ['left', 'right', 'jump', 'down', 'attack'];
-  const maxHealth = 30;
+  const maxHealth = 100;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const within = (x, platform, margin = 0) => x >= platform.x - margin && x <= platform.x + platform.width + margin;
 
@@ -203,6 +203,8 @@ const ChessDuels = (() => {
   function connect(dialog, { pieceNode, describe, colorOf }) {
     const find = selector => dialog.querySelector(selector);
     const cards = [...dialog.querySelectorAll('.duel-fighter')];
+    const meters = cards.map(card => card.querySelector('progress'));
+    meters.forEach(meter => { meter.max = maxHealth; });
     const actors = [...dialog.querySelectorAll('.duel-actor')];
     const field = find('#duel-field');
     const clock = find('#duel-clock');
@@ -222,7 +224,7 @@ const ChessDuels = (() => {
         actors[index].style.left = fighter.x / arena.width * 100 + '%';
         actors[index].style.top = fighter.y / arena.height * 100 + '%';
         actors[index].classList.toggle('defeated', fighter.health === 0);
-        cards[index].querySelector('progress').value = fighter.health;
+        meters[index].value = fighter.health;
         cards[index].querySelector('.duel-hp').textContent = fighter.health + ' / ' + maxHealth;
       });
     }

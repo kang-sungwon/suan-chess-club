@@ -499,12 +499,15 @@ test('arena weapons have range and cooldown, and health decides the result', () 
   assert.equal(duel.fighters[0].weapon.name, '신의 레이저');
   assert.equal(duel.fighters[1].weapon.name, '칼');
   duel.step(.02, [{ attack: true }, { attack: true }]);
-  assert.equal(duel.fighters[0].health, 30);
-  assert.equal(duel.fighters[1].health, 14);
+  assert.equal(duel.fighters[0].health, 100);
+  assert.equal(duel.fighters[1].health, 84);
   duel.step(.02, [{ attack: true }, {}]);
-  assert.equal(duel.fighters[1].health, 14);
-  for (let i = 0; i < 55; i++) duel.step(.02, [{}, {}]);
-  duel.step(.02, [{ attack: true }, {}]);
+  assert.equal(duel.fighters[1].health, 84);
+  for (let shot = 0; shot < 6; shot++) {
+    for (let i = 0; i < 55; i++) duel.step(.02, [{}, {}]);
+    duel.step(.02, [{ attack: true }, {}]);
+    assert.equal(duel.fighters[1].health, Math.max(0, 84 - (shot + 1) * 16));
+  }
   assert.equal(duel.winner, 'attacker');
 });
 
@@ -512,10 +515,10 @@ test('rifle shots travel before hitting and tied timeouts still favor the defend
   const { Duel } = require('../dist/duel.js');
   const duel = new Duel('N', 'p');
   duel.step(.02, [{ attack: true }, {}]);
-  assert.equal(duel.fighters[1].health, 30);
+  assert.equal(duel.fighters[1].health, 100);
   assert.equal(duel.shots.length, 1);
   for (let i = 0; i < 40; i++) duel.step(.02, [{}, {}]);
-  assert.ok(duel.fighters[1].health < 30);
+  assert.equal(duel.fighters[1].health, 91);
   const timed = new Duel('P', 'p');
   timed.step(timed.time, [{}, {}]);
   assert.equal(timed.winner, 'defender');
