@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessRules = (() => {
+const ChessRules = (craftingRules => {
   const files = 'abcdefgh';
   const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const diagonals = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
@@ -29,7 +29,7 @@ const ChessRules = (() => {
     return { board, turn, rights: rights === '-' ? '' : rights, ep: ep === '-' ? -1 : square(ep), halfmove: Number(halfmove) };
   }
 
-  function attacked(board, index, by, walls) {
+  function attacked(board, index, by, walls, crafted) {
     const matches = (target, piece) => board[target] === colored(piece, by);
     const pawnRow = by === 'w' ? 1 : -1;
     if (matches(offset(index, pawnRow, -1), 'p') || matches(offset(index, pawnRow, 1), 'p')) return true;
@@ -47,11 +47,14 @@ const ChessRules = (() => {
         target = offset(target, dy, dx);
       }
     }
+    for (const [from, recipe] of crafted ?? []) {
+      if (colorOf(board[from]) === by && craftingRules.targets(board, from, recipe, by).has(index)) return true;
+    }
     return false;
   }
 
   function inCheck(position, color = position.turn) {
-    return attacked(position.board, position.board.indexOf(colored('k', color)), opposite(color), position.walls);
+    return attacked(position.board, position.board.indexOf(colored('k', color)), opposite(color), position.walls, position.crafted);
   }
 
   function pawnMoves(position, from, push) {
@@ -81,10 +84,10 @@ const ChessRules = (() => {
   }
 
   function castleMoves(position, from, push) {
-    const { board, turn, rights, walls, stunned } = position;
+    const { board, turn, rights, walls, stunned, crafted } = position;
     const home = turn === 'w' ? 60 : 4;
     const enemy = opposite(turn);
-    if (from !== home || attacked(board, home, enemy, walls)) return;
+    if (from !== home || attacked(board, home, enemy, walls, crafted)) return;
     const blocked = index => board[index] || walls?.has(index);
 
     for (const side of [1, -1]) {
@@ -97,12 +100,12 @@ const ChessRules = (() => {
       const transit = board.slice();
       transit[middle] = transit[home];
       transit[home] = null;
-      if (!attacked(transit, middle, enemy, walls)) push(to, { rookFrom, rookTo: middle });
+      if (!attacked(transit, middle, enemy, walls, crafted)) push(to, { rookFrom, rookTo: middle });
     }
   }
 
   function pseudoMoves(position, onlyFrom) {
-    const { board, turn, walls, stunned } = position;
+    const { board, turn, walls, stunned, crafted } = position;
     const moves = [];
     const pieces = onlyFrom === undefined ? board.keys() : [onlyFrom];
     for (const from of pieces) {
@@ -114,6 +117,11 @@ const ChessRules = (() => {
       };
       if (type === 'p') {
         pawnMoves(position, from, push);
+        continue;
+      }
+      if (type === 'x') {
+        const recipe = crafted?.get(from);
+        if (recipe) for (const to of craftingRules.targets(board, from, recipe, turn)) push(to);
         continue;
       }
       const steps = { n: knightSteps, k: kingSteps, b: diagonals, r: straights, q: kingSteps }[type];
@@ -175,7 +183,52 @@ const ChessRules = (() => {
     const halfmove = captured || piece.toLowerCase() === 'p' ? 0 : position.halfmove + 1;
     const next = { board, turn: opposite(turn), rights, ep, halfmove };
     if (position.walls) resolveRocks(position, next, capturedAt);
+    if (position.crafted) {
+      const recipe = position.crafted.get(from);
+      next.crafted = new Map(position.crafted);
+      next.crafted.delete(from);
+      next.crafted.delete(capturedAt);
+      if (recipe) next.crafted.set(to, recipe);
+    }
     return next;
+  }
+
+  function craftFamily(position, index) {
+    const piece = position.board[index];
+    if (!piece || colorOf(piece) !== position.turn) return null;
+    const family = position.crafted?.get(index)?.family ?? piece.toLowerCase();
+    return craftingRules.families[family] ? family : null;
+  }
+
+  function previewFusion(position, from, to) {
+    if (!position.crafted || from === to) return null;
+    const first = craftFamily(position, from);
+    const second = craftFamily(position, to);
+    if (!first || !second) return null;
+    const recipe = craftingRules.recipes.get(first + second);
+    const board = position.board.slice();
+    board[from] = null;
+    board[to] = colored('x', position.turn);
+    const crafted = new Map(position.crafted);
+    crafted.delete(from);
+    crafted.set(to, recipe);
+    const rights = moveRights(position.rights, position.board[from], from, to);
+    const next = { board, crafted, rights, turn: opposite(position.turn), ep: -1, halfmove: 0 };
+    return inCheck(next, position.turn) ? null : { from, to, recipe, position: next };
+  }
+
+  function legalFusions(position, from, limit = Infinity) {
+    if (!position.crafted) return [];
+    const owned = [...position.board.keys()].filter(index => craftFamily(position, index));
+    const moves = [];
+    for (const first of from === undefined ? owned : [from]) {
+      for (const second of owned) {
+        const result = previewFusion(position, first, second);
+        if (result) moves.push(result);
+        if (moves.length >= limit) return moves;
+      }
+    }
+    return moves;
   }
 
   function legalMoves(position, from) {
@@ -398,6 +451,9 @@ const ChessRules = (() => {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
     const squaresKey = squares => [...squares].sort((a, b) => a - b).join(',');
+    if (position.crafted) {
+      return chessKey + '|' + [...position.crafted].sort(([a], [b]) => a - b).map(([index, recipe]) => index + ':' + recipe.id).join(',');
+    }
     if (position.balls) {
       return [chessKey, ...position.balls.map(({ index, dy, dx }) => [index, dy, dx].join(','))].join('|');
     }
@@ -442,7 +498,7 @@ const ChessRules = (() => {
   class Chess {
     constructor(fen, {
       walls = false, mines = false, billiards = false, killer = false, spiders = false,
-      portals = false, reinforcements = false, pvp = false, random = Math.random,
+      portals = false, reinforcements = false, pvp = false, crafting = false, random = Math.random,
     } = {}) {
       this.rockRandom = walls ? random : null;
       this.spiderRandom = spiders ? random : null;
@@ -468,6 +524,8 @@ const ChessRules = (() => {
         this.position.portals = [square('d4'), square('e5')];
       } else if (reinforcements) {
         this.position.reserves = { w: 0, b: 0 };
+      } else if (crafting) {
+        this.position.crafted = new Map();
       }
       this.history = [];
       this.keys = [positionKey(this.position)];
@@ -477,9 +535,11 @@ const ChessRules = (() => {
       if (this.position.mineLoss) return { type: 'mine', check: false, winner: opposite(this.position.mineLoss) };
       if (this.position.duelLoss) return { type: 'duel', check: false, winner: opposite(this.position.duelLoss) };
       const check = inCheck(this.position);
-      if (!moves.length) return { type: check ? 'checkmate' : 'stalemate', check };
-      const { board, walls } = this.position;
-      const materialDraw = walls || this.pvp
+      if (!moves.length && !legalFusions(this.position, undefined, 1).length) {
+        return { type: check ? 'checkmate' : 'stalemate', check };
+      }
+      const { board, walls, crafted } = this.position;
+      const materialDraw = walls || this.pvp || crafted
         ? board.every(piece => !piece || piece.toLowerCase() === 'k')
         : insufficientMaterial(board);
       const reserves = this.position.reserves;
@@ -529,6 +589,19 @@ const ChessRules = (() => {
       return record;
     }
 
+    fuse(from, to) {
+      const before = this.position;
+      const fusion = previewFusion(before, from, to);
+      if (!fusion || this.status().type !== 'active') return null;
+      this.position = fusion.position;
+      this.keys.push(positionKey(this.position));
+      const status = this.status();
+      const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
+      const record = { from, to, before, captured: null, craft: fusion.recipe, san: '제작 ' + name(to) + suffix };
+      this.history.push(record);
+      return record;
+    }
+
     undo() {
       const record = this.history.pop();
       if (!record) return false;
@@ -538,7 +611,7 @@ const ChessRules = (() => {
     }
   }
 
-  return { Chess, fromFen, legalMoves, advance, previewMove, inCheck, name, square, colorOf, opposite };
-})();
+  return { Chess, fromFen, legalMoves, legalFusions, advance, previewMove, inCheck, name, square, colorOf, opposite };
+})(typeof module === 'undefined' ? ChessCraft : require('./craft.js'));
 
 if (typeof module !== 'undefined') module.exports = ChessRules;

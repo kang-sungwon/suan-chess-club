@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
   <link rel="stylesheet" href="style.css">
+  <script src="craft.js" defer></script>
   <script src="rules.js" defer></script>
   <script src="computer.js" defer></script>
   <script src="duel.js" defer></script>
@@ -31,6 +32,7 @@
             <option value="portals">7번 · 포털 모드</option>
             <option value="reinforcements">8번 · 지원군 모드</option>
             <option value="pvp">9번 · PvP 모드</option>
+            <option value="crafting">10번 · 제작 모드</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -47,6 +49,10 @@
   <main class="game-layout" aria-label="체스 대국">
     <section class="play-area" aria-label="체스판">
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
+      <div id="craft-tools" class="craft-tools" hidden>
+        <button type="button" id="open-recipes">100가지 조합표</button>
+        <p id="craft-detail" hidden></p>
+      </div>
       <div class="player" id="top-player"></div>
       <div class="board-frame">
         <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>
@@ -120,6 +126,13 @@
     <p id="duel-prompt" class="duel-prompt" role="status"></p>
     <button type="button" id="duel-next" class="primary" hidden>체스판으로 돌아가기</button>
     <p class="duel-rules">시간이 끝나면 체력이 더 많이 남은 쪽이 이겨요. 체력이 같으면 방어 측이 승리합니다.</p>
+  </dialog>
+
+  <dialog id="recipe-dialog" class="recipe-dialog" aria-labelledby="recipe-title">
+    <h2 id="recipe-title">제작 조합표 · 100가지</h2>
+    <label class="recipe-filter">첫 재료 <select id="recipe-first"></select></label>
+    <ul id="recipe-list" class="recipe-list"></ul>
+    <form method="dialog"><button class="primary">체스판으로 돌아가기</button></form>
   </dialog>
 
   <dialog id="restart-dialog" aria-labelledby="restart-title">

@@ -1,6 +1,6 @@
 'use strict';
 
-const { Chess, colorOf, legalMoves, name, opposite } = ChessRules;
+const { Chess, colorOf, legalMoves, legalFusions, name, opposite } = ChessRules;
 const get = id => document.getElementById(id);
 const board = get('board');
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
@@ -11,6 +11,8 @@ const modeNotice = get('mode-notice');
 const undo = get('undo');
 const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
+const recipeDialog = get('recipe-dialog');
+const recipePicker = get('recipe-first');
 const pieceInfo = {
   k: ['♚', '킹'],
   q: ['♛', '퀸'],
@@ -18,6 +20,7 @@ const pieceInfo = {
   b: ['♝', '비숍'],
   n: ['♞', '나이트'],
   p: ['♟', '폰'],
+  x: ['✦', '제작 기물'],
 };
 const drawReasons = {
   stalemate: '스테일메이트',
@@ -55,14 +58,15 @@ function element(tag, className, value) {
   return node;
 }
 
-function pieceNode(piece, color = colorOf(piece)) {
-  const icon = element('span', 'piece ' + colorClass(color), pieceInfo[piece.toLowerCase()][0]);
+function pieceNode(piece, color = colorOf(piece), recipe = null) {
+  const icon = element('span', 'piece ' + colorClass(color), recipe?.glyph ?? pieceInfo[piece.toLowerCase()][0]);
+  if (recipe) icon.classList.add('crafted-piece');
   icon.setAttribute('aria-hidden', 'true');
   return icon;
 }
 
-function describe(piece) {
-  return colorName(colorOf(piece)) + ' ' + pieceInfo[piece.toLowerCase()][1];
+function describe(piece, recipe = null) {
+  return colorName(colorOf(piece)) + ' ' + (recipe?.name ?? pieceInfo[piece.toLowerCase()][1]);
 }
 
 function renderPlayer(id, color, status) {
@@ -93,6 +97,9 @@ function renderPlayer(id, color, status) {
 function renderBoard(moves, status) {
   const hadFocus = board.contains(document.activeElement);
   const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
+  const fusions = new Set(
+    selection !== null && status.type === 'active' ? legalFusions(game.position, selection).map(move => move.to) : []
+  );
   const last = game.history.at(-1);
   const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
   const caughtSpiders = new Set(last?.caughtSpiders);
@@ -104,6 +111,7 @@ function renderBoard(moves, status) {
     const index = perspective === 'w' ? visual : 63 - visual;
     const fogged = fogCovers(index);
     const piece = fogged ? null : position[index];
+    const recipe = game.position.crafted?.get(index);
     const stunTurns = piece && stunned?.get(index);
     const blast = last?.blasts?.includes(index);
     const strike = last?.strike;
@@ -137,6 +145,8 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('selected', index === selection);
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
     squareButton.classList.toggle('reachable', Boolean(option));
+    squareButton.classList.toggle('fusion-target', fusions.has(index));
+    squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
     squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
     const description = [
       coordinate,
@@ -151,7 +161,8 @@ function renderBoard(moves, status) {
       emerged && '순간이동 도착',
       reinforced && '지원군 도착',
       warning && '낙석 예정',
-      piece && describe(piece),
+      piece && describe(piece, recipe),
+      fusions.has(index) && '합성 가능',
       stunTurns && '기절 ' + stunTurns + '턴 남음',
       option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
     ].filter(Boolean);
@@ -159,7 +170,8 @@ function renderBoard(moves, status) {
     if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active' && !computerTurn()) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
-    if (piece) squareButton.append(pieceNode(piece));
+    if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
+    if (recipe) squareButton.title = recipe.name + ' · ' + recipe.technique;
     if (portalIndex >= 0) {
       const portal = element('span', 'portal-ring');
       portal.dataset.portal = portalIndex;
@@ -320,6 +332,9 @@ function renderModeNotice(status) {
     pvp: last?.duel
       ? (last.duel === 'attacker' ? '공격 기물' : '방어 기물') + '이 결투에서 이겨 체스판에 남았어요.'
       : '상대 기물을 잡으려 하면 두 기물이 결투장으로 이동해요.',
+    crafting: last?.craft
+      ? name(last.to) + '에서 ' + last.craft.name + '을 만들었어요.'
+      : '같은 편 기물 두 개를 순서대로 고르면 두 번째 칸에 새 기물이 생겨요. 킹은 재료에서 제외됩니다.',
   };
   updateText('mode-notice', message[mode]);
 }
@@ -328,6 +343,13 @@ function render(changed = false) {
   const moves = legalMoves(game.position);
   const status = game.status(moves);
   renderBoard(status.type === 'active' ? moves : [], status);
+  get('craft-tools').hidden = mode !== 'crafting';
+  const recipe = game.position.crafted?.get(selection) ?? game.history.at(-1)?.craft;
+  get('craft-detail').hidden = !recipe;
+  if (recipe) {
+    updateText('craft-detail', recipe.name + ' · ' + recipe.movement + ' / ' + recipe.technique
+      + ' · 다음 합성 재료 유형 ' + ChessCraft.families[recipe.family].name);
+  }
   if (changed) {
     renderStatus(status);
     renderHistory();
@@ -479,6 +501,10 @@ function animatePortal(move, reversed) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
+  if (move.craft) {
+    if (!reversed) animateBurst(to, '.crafted-piece');
+    return;
+  }
   if (move.duel === 'defender' && !reversed) {
     const ghost = pieceNode(move.before.board[from]);
     ghost.classList.add('captured-piece');
@@ -503,7 +529,7 @@ function animateMove(move, reversed = false) {
     }
   }
   if (captured && !reversed && !fogCovers(capturedAt)) {
-    const ghost = pieceNode(captured);
+    const ghost = pieceNode(captured, colorOf(captured), move.before.crafted?.get(capturedAt));
     ghost.classList.add('captured-piece');
     squareAt(capturedAt).prepend(ghost);
     const fade = ghost.animate(
@@ -541,9 +567,12 @@ function play(from, to, promotion, duelWinner) {
       return;
     }
   }
-  const move = game.play(from, to, promotion, duelWinner);
+  finishMove(game.play(from, to, promotion, duelWinner));
+}
+
+function finishMove(move) {
   if (!move) return;
-  focusedSquare = move.portal?.to ?? to;
+  focusedSquare = move.portal?.to ?? move.to;
   selection = null;
   render(true);
   animateMove(move);
@@ -557,7 +586,8 @@ function scheduleComputer() {
   computerTimer = setTimeout(() => {
     if (current !== game || !computerTurn() || restartDialog.open) return;
     const move = ChessComputer.chooseMove(game.position);
-    if (move) play(move.from, move.to, move.promotion);
+    if (move?.fuse) finishMove(game.fuse(move.from, move.to));
+    else if (move) play(move.from, move.to, move.promotion);
   }, 360);
 }
 
@@ -577,6 +607,13 @@ function openPromotion(from, to, options) {
 function selectSquare(index) {
   const { position } = game;
   if (computerTurn() || game.status().type !== 'active') return;
+  if (position.crafted && selection !== null && selection !== index) {
+    const fusion = game.fuse(selection, index);
+    if (fusion) {
+      finishMove(fusion);
+      return;
+    }
+  }
   const options = selection === null ? [] : legalMoves(position, selection).filter(move => move.to === index);
   if (options.length && options[0].promotion) {
     openPromotion(selection, index, options);
@@ -640,6 +677,33 @@ get('flip').addEventListener('click', () => {
   perspective = opposite(perspective);
   render();
 });
+
+function renderRecipes() {
+  const first = recipePicker.value;
+  const rows = [...ChessCraft.recipes.values()].filter(recipe => recipe.first === first).map(recipe => {
+    const row = element('li');
+    row.append(
+      element('strong', '', ChessCraft.families[recipe.first].name + ' + ' + ChessCraft.families[recipe.second].name),
+      element('span', 'recipe-result', recipe.name),
+      element('p', '', recipe.movement + ' · ' + recipe.technique),
+    );
+    return row;
+  });
+  get('recipe-list').replaceChildren(...rows);
+  get('recipe-list').scrollTop = 0;
+}
+
+recipePicker.append(...Object.entries(ChessCraft.families).map(([id, family]) => {
+  const option = element('option', '', family.name);
+  option.value = id;
+  return option;
+}));
+recipePicker.addEventListener('change', renderRecipes);
+get('open-recipes').addEventListener('click', () => {
+  renderRecipes();
+  recipeDialog.showModal();
+});
+
 function reset() {
   clearTimeout(computerTimer);
   mode = nextMode;
@@ -655,6 +719,7 @@ function reset() {
     portals: mode === 'portals',
     reinforcements: mode === 'reinforcements',
     pvp: mode === 'pvp',
+    crafting: mode === 'crafting',
   });
   perspective = 'w';
   selection = null;

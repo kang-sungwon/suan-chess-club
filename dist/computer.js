@@ -1,20 +1,23 @@
 'use strict';
 
-const ChessComputer = (({ colorOf, inCheck, legalMoves, previewMove }) => {
+const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, previewMove }) => {
   const material = { p: 100, n: 320, b: 335, r: 510, q: 940, k: 0 };
+  const craftBase = { ...material, p: 145, l: 310, s: 315, m: 475, g: 485, c: 690 };
 
   function evaluate(position, side) {
     return position.board.reduce((score, piece, index) => {
       if (!piece) return score;
       const type = piece.toLowerCase();
       const color = colorOf(piece);
+      const recipe = position.crafted?.get(index);
+      const base = recipe ? craftBase[recipe.first] + 145 : material[type];
       const row = Math.floor(index / 8);
       const file = index % 8;
       const center = 7 - Math.abs(row - 3.5) - Math.abs(file - 3.5);
       const activity = type === 'p' ? (color === 'w' ? 6 - row : row - 1) * 4 + center * 2
         : type === 'k' ? 0 : center * (type === 'n' || type === 'b' ? 5 : 2);
-      const stunPenalty = position.stunned?.has(index) ? material[type] * .12 : 0;
-      const value = material[type] + activity - stunPenalty;
+      const stunPenalty = position.stunned?.has(index) ? base * .12 : 0;
+      const value = base + activity - stunPenalty;
       return score + (color === side ? value : -value);
     }, 0);
   }
@@ -23,10 +26,17 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, previewMove }) => {
     const side = position.turn;
     let best = null;
     let rating = -Infinity;
-    for (const move of legalMoves(position)) {
-      const next = previewMove(position, move);
+    const candidates = legalMoves(position).map(move => ({ move, next: previewMove(position, move) }));
+    if (position.crafted) {
+      const fusions = legalFusions(position).map(({ from, to, position: next }) => ({
+        move: { from, to, fuse: true }, next, score: evaluate(next, side),
+      }));
+      fusions.sort((a, b) => b.score - a.score);
+      candidates.push(...fusions.slice(0, 4));
+    }
+    for (const { move, next } of candidates) {
       const replies = legalMoves(next);
-      if (!replies.length && inCheck(next)) return move;
+      if (!replies.length && inCheck(next) && !legalFusions(next, undefined, 1).length) return move;
       const after = evaluate(next, side);
       const replyScore = replies.length
         ? replies.reduce((lowest, reply) => Math.min(lowest, evaluate(previewMove(next, reply), side)), Infinity)

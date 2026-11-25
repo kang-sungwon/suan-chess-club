@@ -550,3 +550,52 @@ test('the PvP computer closes distance and attacks without keyboard input', () =
   assert.ok(duel.fighters[1].x < initial);
   assert.ok(duel.fighters[0].health < 100);
 });
+
+test('crafting offers one hundred distinct ordered recipes and makes crafted families reusable', () => {
+  const { recipes } = require('../dist/craft.js');
+  assert.equal(recipes.size, 100);
+  assert.equal(new Set([...recipes.values()].map(recipe => recipe.name)).size, 100);
+  assert.notDeepEqual(recipes.get('pn'), recipes.get('np'));
+  const game = new Chess(undefined, { crafting: true });
+  const first = game.fuse(square('b1'), square('b2'));
+  assert.equal(first.craft.id, 'np');
+  assert.equal(game.position.board[square('b1')], null);
+  assert.equal(game.position.board[square('b2')], 'X');
+  assert.equal(game.position.crafted.get(square('b2')).family, 's');
+  play(game, ['a7', 'a6']);
+  const next = game.fuse(square('b2'), square('c2'));
+  assert.equal(next.craft.id, 'sp');
+  game.undo();
+  assert.equal(game.position.crafted.get(square('b2')).id, 'np');
+  assert.equal(game.position.board[square('c2')], 'P');
+});
+
+test('a crafted piece can use its added movement, and its recipe stays with it', () => {
+  const game = new Chess(undefined, { crafting: true });
+  game.fuse(square('b1'), square('b2'));
+  play(game, ['a7', 'a6'], ['b2', 'b4']);
+  assert.equal(game.position.board[square('b4')], 'X');
+  assert.equal(game.position.crafted.get(square('b4')).id, 'np');
+  assert.equal(game.position.crafted.has(square('b2')), false);
+});
+
+test('crafting protects kings and an added attack can put an opposing king in check', () => {
+  const { recipes } = require('../dist/craft.js');
+  const blocked = new Chess('7k/8/8/8/r2R3K/8/1P6/8 w - - 0 1', { crafting: true });
+  assert.equal(blocked.fuse(square('d4'), square('b2')), null);
+  assert.equal(blocked.fuse(square('h4'), square('b2')), null);
+  const game = new Chess('8/7k/8/5p2/4X3/8/8/K7 b - - 0 1', { crafting: true });
+  game.position.crafted.set(square('e4'), recipes.get('nm'));
+  assert.equal(game.status().check, true);
+});
+
+test('the computer can make a valid move or fusion in crafting mode', () => {
+  const { chooseMove } = require('../dist/computer.js');
+  const game = new Chess(undefined, { crafting: true });
+  assert.ok(game.fuse(square('b1'), square('b2')));
+  const reply = chooseMove(game.position);
+  assert.ok(reply);
+  const acted = reply.fuse ? game.fuse(reply.from, reply.to) : game.play(reply.from, reply.to, reply.promotion);
+  assert.ok(acted);
+  assert.equal(game.position.turn, 'w');
+});
