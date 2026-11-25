@@ -6,13 +6,13 @@
   <meta name="description" content="한 화면에서 두 사람이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="craft.js" defer></script>
-  <script src="craft-art.js" defer></script>
-  <script src="rules.js" defer></script>
-  <script src="computer.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=craft-powers">
+  <script src="craft.js?v=craft-powers" defer></script>
+  <script src="craft-art.js?v=craft-powers" defer></script>
+  <script src="rules.js?v=craft-powers" defer></script>
+  <script src="computer.js?v=craft-powers" defer></script>
   <script src="duel.js" defer></script>
-  <script src="game.js" defer></script>
+  <script src="game.js?v=craft-powers" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -52,6 +52,7 @@
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
       <div id="craft-tools" class="craft-tools" hidden>
         <button type="button" id="open-recipes">100가지 조합표</button>
+        <button type="button" id="craft-power" aria-pressed="false" hidden></button>
         <p id="craft-detail" hidden></p>
       </div>
       <div class="player" id="top-player"></div>

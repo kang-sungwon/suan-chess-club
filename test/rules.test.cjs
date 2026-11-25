@@ -599,3 +599,65 @@ test('the computer can make a valid move or fusion in crafting mode', () => {
   assert.ok(acted);
   assert.equal(game.position.turn, 'w');
 });
+
+test('crafted pieces survive attacks, retain health after moving, and are captured at zero HP', () => {
+  const { recipes } = require('../dist/craft.js');
+  const game = new Chess('k7/8/8/8/3x4/8/8/K2R4 w - - 0 1', { crafting: true });
+  const target = square('d4');
+  game.position.crafted.set(target, recipes.get('gg'));
+  game.position.craftHealth.set(target, 2);
+  const [hit] = play(game, ['d1', 'd4']);
+  assert.equal(hit.hit.hp, 1);
+  assert.equal(game.position.board[square('d1')], 'R');
+  assert.equal(game.position.board[target], 'x');
+  play(game, ['d4', 'd5']);
+  assert.equal(game.position.craftHealth.get(square('d5')), 1);
+  const [capture] = play(game, ['d1', 'd5']);
+  assert.equal(capture.captured, 'x');
+  assert.equal(game.position.craftHealth.has(square('d5')), false);
+  game.undo();
+  assert.equal(game.position.craftHealth.get(square('d5')), 1);
+});
+
+test('a summoned craft rock blocks movement until the opponent has made a move', () => {
+  const game = new Chess(undefined, { crafting: true });
+  game.fuse(square('b1'), square('a1'));
+  play(game, ['a7', 'a6']);
+  const before = game.position;
+  const power = game.power(square('a1'), square('b1'));
+  assert.equal(power.power.kind, 'rock');
+  assert.ok(game.position.craftWalls.has(square('b1')));
+  assert.ok(game.position.craftUsed.has(square('a1')));
+  play(game, ['a6', 'a5']);
+  assert.equal(game.position.craftWalls.size, 0);
+  assert.equal(game.power(square('a1'), square('b1')), null);
+  game.undo();
+  game.undo();
+  assert.equal(game.position, before);
+});
+
+test('wind pushes an enemy one square and healing restores a wounded crafted piece', () => {
+  const { recipes } = require('../dist/craft.js');
+  const wind = new Chess('7k/8/8/4p3/4X3/8/8/K7 w - - 0 1', { crafting: true });
+  wind.position.crafted.set(square('e4'), recipes.get('rb'));
+  const gust = wind.power(square('e4'), square('e5'));
+  assert.equal(gust.power.destination, square('e6'));
+  assert.equal(wind.position.board[square('e6')], 'p');
+  const heal = new Chess('7k/8/8/8/4X3/8/8/K7 w - - 0 1', { crafting: true });
+  heal.position.crafted.set(square('e4'), recipes.get('rm'));
+  heal.position.craftHealth.set(square('e4'), 1);
+  assert.equal(heal.power(square('e4'), square('e4')).power.kind, 'heal');
+  assert.equal(heal.position.craftHealth.get(square('e4')), 3);
+});
+
+test('a crafted shockwave damages an armored target without moving the caster', () => {
+  const { recipes } = require('../dist/craft.js');
+  const game = new Chess('7k/8/4x3/8/4X3/8/8/K7 w - - 0 1', { crafting: true });
+  game.position.crafted.set(square('e4'), recipes.get('rq'));
+  game.position.crafted.set(square('e6'), recipes.get('gg'));
+  const strike = game.power(square('e4'), square('e6'));
+  assert.equal(strike.power.kind, 'bolt');
+  assert.equal(strike.captured, null);
+  assert.equal(game.position.craftHealth.get(square('e6')), 5);
+  assert.equal(game.position.board[square('e4')], 'X');
+});

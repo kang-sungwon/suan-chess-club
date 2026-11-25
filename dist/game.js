@@ -1,6 +1,6 @@
 'use strict';
 
-const { Chess, colorOf, legalMoves, legalFusions, name, opposite } = ChessRules;
+const { Chess, colorOf, legalMoves, legalFusions, legalPowers, craftHp, name, opposite } = ChessRules;
 const get = id => document.getElementById(id);
 const board = get('board');
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
@@ -13,6 +13,7 @@ const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
 const recipeDialog = get('recipe-dialog');
 const recipePicker = get('recipe-first');
+const powerButton = get('craft-power');
 const pieceInfo = {
   k: ['♚', '킹'],
   q: ['♛', '퀸'],
@@ -40,6 +41,7 @@ let nextOpponent = opponent;
 let computerTimer;
 let perspective = 'w';
 let selection = null;
+let usingPower = false;
 let focusedSquare = 52;
 let pendingPromotion = null;
 
@@ -106,10 +108,11 @@ function renderPlayer(id, color, status) {
 
 function renderBoard(moves, status) {
   const hadFocus = board.contains(document.activeElement);
-  const destinations = new Map(moves.filter(move => move.from === selection).map(move => [move.to, move]));
+  const destinations = new Map(usingPower ? [] : moves.filter(move => move.from === selection).map(move => [move.to, move]));
   const fusions = new Set(
-    selection !== null && status.type === 'active' ? legalFusions(game.position, selection).map(move => move.to) : []
+    !usingPower && selection !== null && status.type === 'active' ? legalFusions(game.position, selection).map(move => move.to) : []
   );
+  const powerTargets = new Set(usingPower ? legalPowers(game.position, selection).map(move => move.to) : []);
   const last = game.history.at(-1);
   const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
   const caughtSpiders = new Set(last?.caughtSpiders);
@@ -122,6 +125,7 @@ function renderBoard(moves, status) {
     const fogged = fogCovers(index);
     const piece = fogged ? null : position[index];
     const recipe = game.position.crafted?.get(index);
+    const hp = craftHp(game.position, index);
     const stunTurns = piece && stunned?.get(index);
     const blast = last?.blasts?.includes(index);
     const strike = last?.strike;
@@ -132,7 +136,7 @@ function renderBoard(moves, status) {
     const portalIndex = portals?.indexOf(index) ?? -1;
     const emerged = last?.portal?.to === index;
     const reinforced = last?.reinforcement?.to === index;
-    const wall = walls?.has(index);
+    const wall = walls?.has(index) || game.position.craftWalls?.has(index);
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
     const option = destinations.get(index);
@@ -156,6 +160,8 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('checked', status.check && piece === (turn === 'w' ? 'K' : 'k'));
     squareButton.classList.toggle('reachable', Boolean(option));
     squareButton.classList.toggle('fusion-target', fusions.has(index));
+    squareButton.classList.toggle('power-target', powerTargets.has(index));
+    squareButton.classList.toggle('power-result', last?.power !== undefined && last.to === index);
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
     squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
     const description = [
@@ -172,7 +178,9 @@ function renderBoard(moves, status) {
       reinforced && '지원군 도착',
       warning && '낙석 예정',
       piece && describe(piece, recipe),
+      recipe && 'HP ' + hp + '/' + recipe.hp,
       fusions.has(index) && '합성 가능',
+      powerTargets.has(index) && '능력 대상',
       stunTurns && '기절 ' + stunTurns + '턴 남음',
       option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
     ].filter(Boolean);
@@ -181,7 +189,15 @@ function renderBoard(moves, status) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
-    if (recipe) squareButton.title = recipe.name + ' · ' + recipe.technique;
+    if (recipe) {
+      squareButton.title = recipe.name + ' · HP ' + hp + '/' + recipe.hp + ' · ' + recipe.ability.name;
+      const health = element('span', 'craft-health');
+      const fill = element('span');
+      fill.style.width = hp / recipe.hp * 100 + '%';
+      health.setAttribute('aria-hidden', 'true');
+      health.append(fill);
+      squareButton.append(health);
+    }
     if (portalIndex >= 0) {
       const portal = element('span', 'portal-ring');
       portal.dataset.portal = portalIndex;
@@ -277,6 +293,7 @@ function renderHistory() {
     for (const moveIndex of [index, index + 1]) {
       const move = history[moveIndex];
       const event = [
+        ['타격', move?.hit],
         ['킬러', move?.strike],
         ['폭발', move?.blasts],
         ['거미 잡기', move?.caughtSpiders],
@@ -342,7 +359,11 @@ function renderModeNotice(status) {
     pvp: last?.duel
       ? (last.duel === 'attacker' ? '공격 기물' : '방어 기물') + '이 결투에서 이겨 체스판에 남았어요.'
       : '상대 기물을 잡으려 하면 두 기물이 결투장으로 이동해요.',
-    crafting: last?.craft
+    crafting: last?.power
+      ? last.power.name + ' · ' + name(last.to) + (last.power.destination === null ? '' : ' → ' + name(last.power.destination))
+      : last?.hit
+        ? name(last.hit.to) + ' 기물에 피해 ' + last.hit.damage + ' · 남은 HP ' + last.hit.hp
+      : last?.craft
       ? name(last.to) + '에서 ' + last.craft.name + '을 만들었어요.'
       : '같은 편 기물 두 개를 순서대로 고르면 두 번째 칸에 새 기물이 생겨요. 킹은 재료에서 제외됩니다.',
   };
@@ -354,11 +375,23 @@ function render(changed = false) {
   const status = game.status(moves);
   renderBoard(status.type === 'active' ? moves : [], status);
   get('craft-tools').hidden = mode !== 'crafting';
-  const recipe = game.position.crafted?.get(selection) ?? game.history.at(-1)?.craft;
+  const selectedRecipe = game.position.crafted?.get(selection);
+  const last = game.history.at(-1);
+  const recipe = selectedRecipe ?? last?.craft;
+  const used = selectedRecipe && game.position.craftUsed.has(selection);
+  powerButton.hidden = !selectedRecipe?.ability.power || computerTurn() || status.type !== 'active';
+  if (!powerButton.hidden) {
+    updateText('craft-power', selectedRecipe.ability.name + (used ? ' · 사용함' : ''));
+    powerButton.disabled = used || legalPowers(game.position, selection, 1).length === 0;
+    powerButton.setAttribute('aria-pressed', String(usingPower));
+  }
   get('craft-detail').hidden = !recipe;
   if (recipe) {
-    updateText('craft-detail', recipe.name + ' · ' + recipe.movement + ' / ' + recipe.technique
-      + ' · 다음 합성 재료 유형 ' + ChessCraft.families[recipe.family].name);
+    const hp = craftHp(game.position, selectedRecipe ? selection : last.to) ?? recipe.hp;
+    updateText('craft-detail', usingPower ? '표시된 칸을 클릭해 능력을 사용하세요.'
+      : recipe.name + ' · HP ' + hp + '/' + recipe.hp + ' · 피해 ' + recipe.damage
+        + ' · ' + recipe.ability.name + (recipe.ability.detail ? ' — ' + recipe.ability.detail : '')
+        + ' · 이동 ' + recipe.movement + ' / ' + recipe.technique);
   }
   if (changed) {
     renderStatus(status);
@@ -515,6 +548,27 @@ function animateMove(move, reversed = false) {
     if (!reversed) animateBurst(to, '.crafted-piece');
     return;
   }
+  if (move.hit) {
+    if (!reversed) animateBurst(move.hit.to, '.crafted-piece');
+    return;
+  }
+  if (move.power) {
+    if (move.power.kind === 'wind') {
+      const end = move.power.destination;
+      slidePiece(reversed ? end : to, reversed ? to : end);
+      if (!reversed) {
+        const gust = element('span', 'craft-gust');
+        gust.setAttribute('aria-hidden', 'true');
+        squareAt(end).append(gust);
+        gust.animate(
+          [{ transform: moveTransform(from, end), opacity: .9 }, { transform: 'scale(1.25)', opacity: 0 }],
+          { duration: 320, easing: 'ease-out' }
+        ).onfinish = () => gust.remove();
+      }
+    } else if (!reversed && move.power.kind === 'rock') animateBurst(to, '.wall-stone');
+    else if (!reversed && move.power.kind === 'heal') animateBurst(to, '.crafted-piece');
+    return;
+  }
   if (move.duel === 'defender' && !reversed) {
     const ghost = pieceNode(move.before.board[from]);
     ghost.classList.add('captured-piece');
@@ -582,8 +636,9 @@ function play(from, to, promotion, duelWinner) {
 
 function finishMove(move) {
   if (!move) return;
-  focusedSquare = move.portal?.to ?? move.to;
+  focusedSquare = move.portal?.to ?? (move.hit || move.power ? move.from : move.to);
   selection = null;
+  usingPower = false;
   render(true);
   animateMove(move);
   scheduleComputer();
@@ -596,7 +651,8 @@ function scheduleComputer() {
   computerTimer = setTimeout(() => {
     if (current !== game || !computerTurn() || restartDialog.open) return;
     const move = ChessComputer.chooseMove(game.position);
-    if (move?.fuse) finishMove(game.fuse(move.from, move.to));
+    if (move?.power) finishMove(game.power(move.from, move.to));
+    else if (move?.fuse) finishMove(game.fuse(move.from, move.to));
     else if (move) play(move.from, move.to, move.promotion);
   }, 360);
 }
@@ -617,6 +673,10 @@ function openPromotion(from, to, options) {
 function selectSquare(index) {
   const { position } = game;
   if (computerTurn() || game.status().type !== 'active') return;
+  if (usingPower) {
+    finishMove(game.power(selection, index));
+    return;
+  }
   if (position.crafted && selection !== null && selection !== index) {
     const fusion = game.fuse(selection, index);
     if (fusion) {
@@ -649,7 +709,8 @@ board.addEventListener('keydown', event => {
   const directions = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 };
   const delta = directions[event.key];
   if (event.key === 'Escape' && selection !== null) {
-    selection = null;
+    if (usingPower) usingPower = false;
+    else selection = null;
     render();
   }
   if (delta === undefined) return;
@@ -678,6 +739,7 @@ undo.addEventListener('click', () => {
   const paired = computerTurn() && game.history.length > 0;
   if (paired) game.undo();
   selection = null;
+  usingPower = false;
   render(true);
   if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
@@ -697,6 +759,8 @@ function renderRecipes() {
       element('strong', '', ChessCraft.families[recipe.first].name + ' + ' + ChessCraft.families[recipe.second].name),
       element('span', 'recipe-result', recipe.name),
       element('p', '', recipe.movement + ' · ' + recipe.technique),
+      element('p', '', 'HP ' + recipe.hp + ' · 피해 ' + recipe.damage + ' · ' + recipe.ability.name
+        + (recipe.ability.detail ? ' · ' + recipe.ability.detail : '')),
     );
     row.append(ChessCraftArt.create(recipe, 'w'), copy);
     return row;
@@ -714,6 +778,11 @@ recipePicker.addEventListener('change', renderRecipes);
 get('open-recipes').addEventListener('click', () => {
   renderRecipes();
   recipeDialog.showModal();
+});
+powerButton.addEventListener('click', () => {
+  usingPower = !usingPower;
+  render();
+  focusSquare(selection);
 });
 
 function reset() {
@@ -735,6 +804,7 @@ function reset() {
   });
   perspective = 'w';
   selection = null;
+  usingPower = false;
   focusedSquare = 52;
   render(true);
   focusSquare(focusedSquare);

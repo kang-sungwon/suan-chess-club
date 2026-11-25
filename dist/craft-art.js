@@ -31,8 +31,8 @@ const ChessCraftArt = (() => {
       detail: 'm17 21 11 10m19-10L36 31m-7 13h6',
     },
     m: {
-      outline: 'M32 6l11 12-2 13-5 5 9 14H19l9-14-5-5-2-13Z',
-      detail: 'm32 13 6 8-6 8-6-8Zm0 20v10',
+      outline: 'M14 50l13-17v-9q-9-4-8-13 2-9 15-7-8 3-8 9 2 8 10 6 5-1 7-7 3 10-6 14v7l13 17Z',
+      detail: 'M31 27v17m-6-1 6-6 7 6m-16-31q1 6 6 8',
     },
     g: {
       outline: 'M32 8 51 16l-2 18c-3 7-9 12-17 17-8-5-14-10-17-17l-2-18Z',
@@ -43,19 +43,60 @@ const ChessCraftArt = (() => {
       detail: 'M31 13h13m-13 9h13m-12 8v12',
     },
   };
-  const sigils = {
-    p: ['#226652', 'm-5 2 5-5 5 5m-10 4 5-5 5 5'],
-    n: ['#63449a', 'm0-6 6 6-6 6-6-6Z'],
-    b: ['#205f91', 'm-2-4-4 4 4 4m4-8 4 4-4 4'],
-    r: ['#91493a', 'm-5-2 5 5 5-5m-10-4 5 5 5-5'],
-    q: ['#80601d', 'm-2 6 4-12m-7 0H5'],
-    l: ['#a04454', 'M-5 5 4-4m-5 0h5v5'],
-    s: ['#226d77', 'm-5-4 4 4-4 4m5-8 4 4-4 4'],
-    m: ['#633d76', 'M0-6v12m-6-6h12m-10-4 8 8m0-8-8 8'],
-    g: ['#4d6430', 'M-5-4h10v5Q2 5 0 6-2 5-5 1Z'],
-    c: ['#873f69', 'M-5 5-1 0-5-5m5 10 5-5-5-5'],
+  const profiles = {
+    p: {
+      outline: 'M6 39 11 23 22 33 32 40 42 33 53 23 58 39 51 49H13Z',
+      detail: 'm12 33 8 8m32-8-8 8', tint: '#5fb9a1', scale: [.82, 1.07], lean: 0,
+    },
+    n: {
+      outline: 'M4 9 16 17l7 1 9 19 9-19 7-1 12-8-4 17-6 1 3 6-10 11-11 7-11-7L11 33l3-6-6-1Z',
+      detail: 'm9 16 11 12m35-12L44 28m-29 3 8 7m26-7-8 7', tint: '#a7a5e1', scale: [.73, .99], lean: -.03,
+    },
+    b: {
+      outline: 'M3 35 10 16l9 9 3-10 10 23 10-23 3 10 9-9 7 19-9 13H12Z',
+      detail: 'm10 19 3 21m5-12 3 13m33-22-3 21m-5-12-3 13', tint: '#79bce0', scale: [.85, 1.02], lean: .03,
+    },
+    r: {
+      outline: 'M4 27h6v-8h8v8h7v8h14v-8h7v-8h8v8h6v15l-9 7H13l-9-7Z',
+      detail: 'M6 35h12m28 0h12m-47 8h9m24 0h9', tint: '#bd8c71', scale: [1.06, .85], lean: 0,
+    },
+    q: {
+      outline: 'M8 42 6 13l12 9-4-17 13 17 5 13 5-13L50 5l-4 17 12-9-2 29-13 8H21Z',
+      detail: 'm15 25 4 13m30-13-4 13M9 21l6 5m40-5-6 5', tint: '#e3b75d', scale: [.79, 1], lean: 0,
+    },
+    l: {
+      outline: 'M4 45 10 26l10 8 9-4L49 10l1-7 10 4-1 14-5-3-9 21 14 3-8 8H12Z',
+      detail: 'm13 35 6 6m32-26-8 16m10-23 3 7', tint: '#d7818a', scale: [.91, 1], lean: -.12,
+    },
+    s: {
+      outline: 'M4 9 18 12l10 16 16 4 16-11-3 17-12 10H16L8 38Z',
+      detail: 'm10 16 8 12m-7 4 9 8m29-5 7-6', tint: '#72bfc8', scale: [.95, .9], lean: .13,
+    },
+    m: {
+      outline: 'M3 32 12 25l2-15 9 14 9 14 9-14 9-14 2 15 9 7-13 5 5 13-21-5-21 5 5-13Z',
+      detail: 'm12 28 6 4m34-4-6 4m-2 10 5 3m-29-3-5 3', tint: '#c28fe0', scale: [.78, 1.05], lean: .05,
+    },
+    g: {
+      outline: 'M5 21Q16 19 22 29l10 6 10-6q6-10 17-8v17L49 50H15L5 38Z',
+      detail: 'M12 26v10l8 8m32-18v10l-8 8', tint: '#a2b875', scale: [1.05, .94], lean: -.04,
+    },
+    c: {
+      outline: 'M6 5 23 12l-4 7 6 9 7 11 7-11 6-9-4-7 17-7-4 22 6 5-11 14H15L4 32l6-5Z',
+      detail: 'm11 11 7 4m35-4-7 4m-32 19 6 6m30-6-6 6', tint: '#d49ac3', scale: [.84, 1.04], lean: .1,
+    },
   };
-  const base = 'M15 49h34l4 8v3H11v-3Z';
+  const bases = {
+    p: 'M19 49h26q6 1 7 7l-3 4H15l-3-4q1-6 7-7Z',
+    n: 'M17 49h31l5 7-4 4H9v-4Z',
+    b: 'M20 49h24l6 5-5 7H19l-5-7Z',
+    r: 'M15 48h34v5h6v8H9v-8h6Z',
+    q: 'M16 48h32l7 7-7 6H16l-7-6Z',
+    l: 'M19 49h33l-3 5 6 5H12l-4-4Z',
+    s: 'M17 49h30l11 8-12 3-14-3-14 3-12-3Z',
+    m: 'M19 48h26l7 7-8 7H20l-8-7Z',
+    g: 'M14 48h36l5 7-2 6H11l-2-6Z',
+    c: 'M18 48h28v4h6v4h5v5H7v-5h5v-4h6Z',
+  };
   const cache = new Map();
   const size = 128;
 
@@ -71,7 +112,7 @@ const ChessCraftArt = (() => {
     const icon = canvas();
     const ctx = icon.getContext('2d');
     const body = bodies[recipe.first];
-    const [badgeColor, sigil] = sigils[recipe.second];
+    const profile = profiles[recipe.second];
     ctx.scale(2, 2);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -81,29 +122,34 @@ const ChessCraftArt = (() => {
     shading.addColorStop(0, light ? '#fff8e2' : '#786782');
     shading.addColorStop(.56, light ? '#e8cfab' : '#41354b');
     shading.addColorStop(1, light ? '#aa7e60' : '#271e31');
-    ctx.fillStyle = shading;
-    ctx.strokeStyle = light ? '#4b3446' : '#ead4bd';
-    ctx.lineWidth = 2.2;
-    for (const outline of [body.outline, base]) {
-      const shape = new Path2D(outline);
-      ctx.fill(shape);
-      ctx.stroke(shape);
-    }
+    const trim = ctx.createLinearGradient(0, 10, 0, 50);
+    trim.addColorStop(0, profile.tint);
+    trim.addColorStop(1, light ? '#a8786b' : '#31293b');
+    const outer = new Path2D(profile.outline);
+    ctx.fillStyle = trim;
+    ctx.fill(outer);
+    ctx.strokeStyle = light ? '#6e4c59' : '#f0d3bb';
+    ctx.lineWidth = 1.35;
+    ctx.stroke(new Path2D(profile.detail));
 
+    ctx.save();
+    ctx.translate(32, 49);
+    ctx.transform(profile.scale[0], 0, profile.lean, profile.scale[1], 0, 0);
+    ctx.translate(-32, -49);
+    const core = new Path2D(body.outline);
+    ctx.fillStyle = shading;
+    ctx.fill(core);
     ctx.strokeStyle = light ? '#865b61' : '#e1b99f';
     ctx.lineWidth = 1.65;
     ctx.stroke(new Path2D(body.detail));
-    ctx.stroke(new Path2D('M16 55h29'));
+    ctx.restore();
 
-    ctx.translate(51, 47);
-    ctx.beginPath();
-    ctx.arc(0, 0, 9.7, 0, Math.PI * 2);
-    ctx.fillStyle = badgeColor;
-    ctx.fill();
-    ctx.strokeStyle = '#fff0da';
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    ctx.stroke(new Path2D(sigil));
+    const plinth = new Path2D(bases[recipe.first]);
+    ctx.fillStyle = shading;
+    ctx.fill(plinth);
+    ctx.strokeStyle = light ? '#865b61' : '#e1b99f';
+    ctx.lineWidth = 1.65;
+    ctx.stroke(new Path2D('M16 55h29'));
     return icon;
   }
 

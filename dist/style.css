@@ -636,3 +636,30 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .recipe-list p { margin: 4px 0 0; font-size: .83rem; line-height: 1.45; }
 .recipe-dialog form { display: flex; justify-content: flex-end; }
 .recipe-dialog form button { padding-inline: 13px; }
+
+.square.power-target { box-shadow: inset 0 0 0 3px #2a8494; }
+.square.power-result { background: #89b7b1; box-shadow: inset 0 0 0 2px #437c82; }
+#craft-power[aria-pressed="true"] { border-color: #8ed4e0; color: #b4ebef; }
+.craft-health {
+  position: absolute;
+  z-index: 4;
+  bottom: 4%;
+  left: 25%;
+  width: 50%;
+  height: clamp(3px, .75cqw, 5px);
+  padding: 1px;
+  border-radius: 4px;
+  background: #28382d;
+  pointer-events: none;
+}
+.craft-health > span { display: block; height: 100%; border-radius: inherit; background: #c1df87; }
+.craft-gust {
+  position: absolute;
+  z-index: 5;
+  width: 72%;
+  height: 31%;
+  border-block: 3px solid #d8ffff;
+  border-radius: 48%;
+  box-shadow: 0 0 8px #649ba4;
+  pointer-events: none;
+}

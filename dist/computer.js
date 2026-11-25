@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, previewMove }) => {
+const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, legalPowers, previewMove, craftHp }) => {
   const material = { p: 100, n: 320, b: 335, r: 510, q: 940, k: 0 };
   const craftBase = { ...material, p: 145, l: 310, s: 315, m: 475, g: 485, c: 690 };
 
@@ -10,7 +10,7 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, previewMov
       const type = piece.toLowerCase();
       const color = colorOf(piece);
       const recipe = position.crafted?.get(index);
-      const base = recipe ? craftBase[recipe.first] + 145 : material[type];
+      const base = recipe ? craftBase[recipe.first] + 115 + craftHp(position, index) * 18 : material[type];
       const row = Math.floor(index / 8);
       const file = index % 8;
       const center = 7 - Math.abs(row - 3.5) - Math.abs(file - 3.5);
@@ -33,10 +33,15 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, previewMov
       }));
       fusions.sort((a, b) => b.score - a.score);
       candidates.push(...fusions.slice(0, 4));
+      const powers = legalPowers(position).map(({ from, to, position: next }) => ({
+        move: { from, to, power: true }, next, score: evaluate(next, side),
+      }));
+      powers.sort((a, b) => b.score - a.score);
+      candidates.push(...powers.slice(0, 4));
     }
     for (const { move, next } of candidates) {
       const replies = legalMoves(next);
-      if (!replies.length && inCheck(next) && !legalFusions(next, undefined, 1).length) return move;
+      if (!replies.length && inCheck(next) && !legalFusions(next, undefined, 1).length && !legalPowers(next, undefined, 1).length) return move;
       const after = evaluate(next, side);
       const replyScore = replies.length
         ? replies.reduce((lowest, reply) => Math.min(lowest, evaluate(previewMove(next, reply), side)), Infinity)

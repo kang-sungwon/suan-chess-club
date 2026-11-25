@@ -14,6 +14,19 @@ const ChessCraft = (() => {
     c: { name: '지휘관', movement: '대각선 세 칸 또는 가로·세로 두 칸 이동', trait: '전술 도약', detail: '가로·세로로 네 칸 도약' },
   };
   const ids = Object.keys(families);
+  const toughness = { p: 2, n: 2, b: 2, r: 4, q: 3, l: 3, s: 2, m: 3, g: 4, c: 4 };
+  const combat = {
+    p: { name: '활력', bonus: 1 },
+    n: { name: '정밀 타격', damage: 2 },
+    b: { name: '바람 밀치기', power: 'wind', detail: '두 칸 이내의 상대 기물을 한 칸 밀어냅니다.' },
+    r: { name: '돌벽 소환', power: 'rock', detail: '주변 빈칸에 상대 차례 동안 길을 막는 돌벽을 소환합니다.' },
+    q: { name: '충격파', power: 'bolt', detail: '세 칸 이내의 상대 기물에 피해를 1 줍니다.' },
+    l: { name: '강한 일격', bonus: 1, damage: 2 },
+    s: { name: '정찰 방호', bonus: 1 },
+    m: { name: '회복', power: 'heal', detail: '자신 또는 인접한 아군 제작 기물의 체력을 2 회복합니다.' },
+    g: { name: '중갑', bonus: 2 },
+    c: { name: '전술 무장', bonus: 1, damage: 2 },
+  };
   const recipes = new Map(ids.flatMap(first => ids.map(second => {
     const id = first + second;
     const family = families[first].form ?? first;
@@ -22,6 +35,9 @@ const ChessCraft = (() => {
       name: families[first].name + '형 ' + families[second].trait,
       movement: families[first].movement,
       technique: families[second].detail,
+      hp: toughness[first] + (combat[second].bonus ?? 0),
+      damage: combat[second].damage ?? 1,
+      ability: combat[second],
     }];
   })));
 
@@ -32,7 +48,7 @@ const ChessCraft = (() => {
   const elbow = long => diagonal.flatMap(([dy, dx]) => [[dy * long, dx], [dy, dx * long]]);
   const white = piece => piece === piece.toUpperCase();
 
-  function targets(board, from, recipe, side) {
+  function targets(board, from, recipe, side, walls) {
     const isWhite = side === 'w';
     const forward = isWhite ? -1 : 1;
     const row = Math.floor(from / 8);
@@ -49,7 +65,7 @@ const ChessCraft = (() => {
       for (const [dy, dx] of vectors) {
         const index = indexAt(dy, dx);
         const piece = board[index];
-        if (index !== -1 && (!piece || white(piece) !== isWhite) && condition(piece)) result.add(index);
+        if (index !== -1 && !walls?.has(index) && (!piece || white(piece) !== isWhite) && condition(piece)) result.add(index);
       }
     }
 
@@ -57,7 +73,7 @@ const ChessCraft = (() => {
       for (const [dy, dx] of vectors) {
         for (let step = 1; step <= distance; step++) {
           const index = indexAt(dy * step, dx * step);
-          if (index === -1) break;
+          if (index === -1 || walls?.has(index)) break;
           const piece = board[index];
           if (!piece || white(piece) !== isWhite) result.add(index);
           if (piece) break;
