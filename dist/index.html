@@ -8,6 +8,7 @@
   <title>체스 클럽</title>
   <link rel="stylesheet" href="style.css">
   <script src="rules.js" defer></script>
+  <script src="computer.js" defer></script>
   <script src="duel.js" defer></script>
   <script src="game.js" defer></script>
 </head>
@@ -16,21 +17,30 @@
     <div class="masthead-inner">
       <span class="brand-icon" aria-hidden="true">♞</span>
       <h1>체스 클럽</h1>
-      <label class="mode-picker">
-        <span class="visually-hidden">게임 모드</span>
-        <select id="game-mode">
-          <option value="classic">기본 모드</option>
-          <option value="fog">1번 · 암흑 모드</option>
-          <option value="walls">2번 · 벽 모드</option>
-          <option value="mines">3번 · 지뢰 모드</option>
-          <option value="billiards">4번 · 당구 모드</option>
-          <option value="killer">5번 · 비밀 킬러 모드</option>
-          <option value="spiders">6번 · 거미 모드</option>
-          <option value="portals">7번 · 포털 모드</option>
-          <option value="reinforcements">8번 · 지원군 모드</option>
-          <option value="pvp">9번 · PvP 모드</option>
-        </select>
-      </label>
+      <div class="match-settings">
+        <label class="mode-picker">
+          <span class="visually-hidden">게임 모드</span>
+          <select id="game-mode">
+            <option value="classic">기본 모드</option>
+            <option value="fog">1번 · 암흑 모드</option>
+            <option value="walls">2번 · 벽 모드</option>
+            <option value="mines">3번 · 지뢰 모드</option>
+            <option value="billiards">4번 · 당구 모드</option>
+            <option value="killer">5번 · 비밀 킬러 모드</option>
+            <option value="spiders">6번 · 거미 모드</option>
+            <option value="portals">7번 · 포털 모드</option>
+            <option value="reinforcements">8번 · 지원군 모드</option>
+            <option value="pvp">9번 · PvP 모드</option>
+          </select>
+        </label>
+        <label class="mode-picker">
+          <span class="visually-hidden">대전 상대</span>
+          <select id="opponent">
+            <option value="local">2인 대전</option>
+            <option value="ai">AI 대전</option>
+          </select>
+        </label>
+      </div>
     </div>
   </header>
 

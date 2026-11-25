@@ -381,6 +381,19 @@ const ChessRules = (() => {
     return next;
   }
 
+  function previewMove(position, move) {
+    const next = advance(position, move);
+    if (position.portals) usePortal(position, next, move.to);
+    if (position.balls) rollBilliards(next, position.balls, move);
+    if (position.reserves) {
+      deployReinforcement(position, next, move, position.board[move.capturedAt ?? move.to]);
+    }
+    if (position.spiders) {
+      next.spiders = position.spiders.filter(index => index !== move.to && index !== move.rookTo);
+    }
+    return next;
+  }
+
   function positionKey(position) {
     const hasEnPassant = position.ep !== -1 && legalMoves(position).some(move => move.capturedAt !== undefined);
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
@@ -525,7 +538,7 @@ const ChessRules = (() => {
     }
   }
 
-  return { Chess, fromFen, legalMoves, advance, name, square, colorOf, opposite };
+  return { Chess, fromFen, legalMoves, advance, previewMove, inCheck, name, square, colorOf, opposite };
 })();
 
 if (typeof module !== 'undefined') module.exports = ChessRules;

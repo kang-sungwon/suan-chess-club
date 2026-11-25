@@ -523,3 +523,30 @@ test('rifle shots travel before hitting and tied timeouts still favor the defend
   timed.step(timed.time, [{}, {}]);
   assert.equal(timed.winner, 'defender');
 });
+
+test('the computer finds a valuable capture and selects a legal reply in every mode', () => {
+  const { chooseMove } = require('../dist/computer.js');
+  const freeQueen = fromFen('r6k/8/8/8/8/8/Q7/7K b - - 0 1');
+  const chosen = chooseMove(freeQueen);
+  assert.equal(chosen.from, square('a8'));
+  assert.equal(chosen.to, square('a2'));
+  for (const mode of ['classic', 'fog', 'walls', 'mines', 'billiards', 'killer', 'spiders', 'portals', 'reinforcements', 'pvp']) {
+    const game = new Chess(undefined, { [mode]: true, random: () => 0.5 });
+    play(game, ['a2', 'a3']);
+    const reply = chooseMove(game.position);
+    assert.ok(reply, mode);
+    assert.ok(game.play(reply.from, reply.to, reply.promotion, 'attacker'), mode);
+    assert.equal(game.position.turn, 'w');
+  }
+});
+
+test('the PvP computer closes distance and attacks without keyboard input', () => {
+  const { Duel, computerInput } = require('../dist/duel.js');
+  const duel = new Duel('P', 'p');
+  const initial = duel.fighters[1].x;
+  for (let step = 0; step < 150 && !duel.winner; step++) {
+    duel.step(.02, [{}, computerInput(duel, 1)]);
+  }
+  assert.ok(duel.fighters[1].x < initial);
+  assert.ok(duel.fighters[0].health < 100);
+});

@@ -6,6 +6,7 @@ const board = get('board');
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const modePicker = get('game-mode');
+const opponentPicker = get('opponent');
 const modeNotice = get('mode-notice');
 const undo = get('undo');
 const promotionDialog = get('promotion-dialog');
@@ -31,10 +32,17 @@ const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, 
 let game = new Chess();
 let mode = 'classic';
 let nextMode = mode;
+let opponent = 'local';
+let nextOpponent = opponent;
+let computerTimer;
 let perspective = 'w';
 let selection = null;
 let focusedSquare = 52;
 let pendingPromotion = null;
+
+function computerTurn() {
+  return opponent === 'ai' && game.position.turn === 'b';
+}
 
 function fogCovers(index) {
   return mode === 'fog' && index >= 24 && index < 40;
@@ -64,8 +72,9 @@ function renderPlayer(id, color, status) {
 
   const avatar = element('span', 'player-avatar ' + colorClass(color));
   avatar.append(pieceNode('k', color));
-  const label = element('span', 'player-name', colorName(color));
-  if (active) label.setAttribute('aria-label', colorName(color) + ' 차례');
+  const playerName = colorName(color) + (opponent === 'ai' && color === 'b' ? ' AI' : '');
+  const label = element('span', 'player-name', playerName);
+  if (active) label.setAttribute('aria-label', playerName + ' 차례');
 
   const taken = game.history.flatMap(move => {
     if (move.duel === 'defender' && opposite(move.before.turn) === color) return [move.before.board[move.from]];
@@ -147,7 +156,7 @@ function renderBoard(moves, status) {
       option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
     ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
-    if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active') {
+    if (piece && !stunTurns && colorOf(piece) === turn && status.type === 'active' && !computerTurn()) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece));
@@ -227,6 +236,9 @@ function renderStatus(status) {
   } else if (status.type !== 'active') {
     updateText('status-title', '무승부');
     updateText('status-detail', drawReasons[status.type]);
+  } else if (computerTurn()) {
+    updateText('status-title', '흑 AI 차례');
+    updateText('status-detail', 'AI가 수를 고르고 있어요.');
   } else {
     updateText('status-title', colorName(turn) + ' 차례');
     updateText('status-detail', status.check ? '체크! 킹을 지키세요.' : '기물을 선택해 수를 두세요.');
@@ -525,7 +537,7 @@ function play(from, to, promotion, duelWinner) {
     const option = legalMoves(position, from).find(candidate => candidate.to === to && candidate.promotion === promotion);
     const defender = option && position.board[option.capturedAt ?? to];
     if (defender) {
-      startDuel(position.board[from], defender, winner => play(from, to, promotion, winner));
+      startDuel(position.board[from], defender, winner => play(from, to, promotion, winner), opponent === 'ai');
       return;
     }
   }
@@ -535,6 +547,18 @@ function play(from, to, promotion, duelWinner) {
   selection = null;
   render(true);
   animateMove(move);
+  scheduleComputer();
+}
+
+function scheduleComputer() {
+  clearTimeout(computerTimer);
+  if (!computerTurn() || restartDialog.open || game.status().type !== 'active') return;
+  const current = game;
+  computerTimer = setTimeout(() => {
+    if (current !== game || !computerTurn() || restartDialog.open) return;
+    const move = ChessComputer.chooseMove(game.position);
+    if (move) play(move.from, move.to, move.promotion);
+  }, 360);
 }
 
 function openPromotion(from, to, options) {
@@ -552,7 +576,7 @@ function openPromotion(from, to, options) {
 
 function selectSquare(index) {
   const { position } = game;
-  if (game.status().type !== 'active') return;
+  if (computerTurn() || game.status().type !== 'active') return;
   const options = selection === null ? [] : legalMoves(position, selection).filter(move => move.to === index);
   if (options.length && options[0].promotion) {
     openPromotion(selection, index, options);
@@ -603,18 +627,25 @@ promotionDialog.addEventListener('close', () => {
 undo.addEventListener('click', () => {
   const move = game.history.at(-1);
   if (!game.undo()) return;
+  clearTimeout(computerTimer);
+  const paired = computerTurn() && game.history.length > 0;
+  if (paired) game.undo();
   selection = null;
   render(true);
-  animateMove(move, true);
+  if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
+  scheduleComputer();
 });
 get('flip').addEventListener('click', () => {
   perspective = opposite(perspective);
   render();
 });
 function reset() {
+  clearTimeout(computerTimer);
   mode = nextMode;
   modePicker.value = mode;
+  opponent = nextOpponent;
+  opponentPicker.value = opponent;
   game = new Chess(undefined, {
     walls: mode === 'walls',
     mines: mode === 'mines',
@@ -631,11 +662,14 @@ function reset() {
   render(true);
   focusSquare(focusedSquare);
 }
-function requestNewGame(requestedMode) {
+function requestNewGame(requestedMode = mode, requestedOpponent = opponent) {
   nextMode = requestedMode;
+  nextOpponent = requestedOpponent;
   if (!game.history.length) reset();
   else {
-    updateText('restart-title', mode === nextMode ? '새 게임을 시작할까요?' : '모드를 바꾸고 새 게임을 시작할까요?');
+    clearTimeout(computerTimer);
+    const changed = mode !== nextMode || opponent !== nextOpponent;
+    updateText('restart-title', changed ? '설정을 바꾸고 새 게임을 시작할까요?' : '새 게임을 시작할까요?');
     restartDialog.returnValue = '';
     restartDialog.showModal();
   }
@@ -645,10 +679,17 @@ modePicker.addEventListener('change', () => {
   modePicker.value = mode;
   if (requestedMode !== mode) requestNewGame(requestedMode);
 });
-get('restart').addEventListener('click', () => requestNewGame(mode));
+opponentPicker.addEventListener('change', () => {
+  const requestedOpponent = opponentPicker.value;
+  opponentPicker.value = opponent;
+  if (requestedOpponent !== opponent) requestNewGame(mode, requestedOpponent);
+});
+get('restart').addEventListener('click', () => requestNewGame());
 restartDialog.addEventListener('close', () => {
   if (restartDialog.returnValue === 'restart') reset();
+  else scheduleComputer();
 });
 
 modePicker.value = mode;
+opponentPicker.value = opponent;
 render(true);

@@ -153,6 +153,38 @@ const ChessDuels = (() => {
     }
   }
 
+  function computerInput(duel, index) {
+    const fighter = duel.fighters[index];
+    const opponent = duel.fighters[1 - index];
+    const offset = opponent.x - fighter.x;
+    const distance = Math.abs(offset);
+    const height = fighter.y - opponent.y;
+    const { weapon } = fighter;
+    const targetRange = { melee: 39, bolt: 235, bomb: 128, rocket: 215, beam: 300 }[weapon.kind];
+    const attackRange = weapon.kind === 'melee' ? weapon.range + (weapon.dash ?? 0) : targetRange + 45;
+
+    if (height > 34) {
+      const ledges = arena.platforms.filter(platform => fighter.y - platform.y >= 20 && fighter.y - platform.y <= 96);
+      const approaches = ledges.map(platform => clamp(opponent.x, platform.x + 18, platform.x + platform.width - 18));
+      const target = approaches.sort((a, b) => Math.abs(a - fighter.x) - Math.abs(b - fighter.x))[0] ?? opponent.x;
+      return {
+        left: target < fighter.x - 8,
+        right: target > fighter.x + 8,
+        jump: fighter.grounded && Math.abs(target - fighter.x) < 85,
+      };
+    }
+
+    const retreat = weapon.kind === 'bomb' && distance < 72;
+    const close = distance > targetRange && !retreat;
+    const direction = (retreat ? -1 : 1) * Math.sign(offset);
+    return {
+      left: (close || retreat) && direction < 0,
+      right: (close || retreat) && direction > 0,
+      down: height < -34,
+      attack: !retreat && distance <= attackRange && Math.abs(height) <= 31,
+    };
+  }
+
   function draw(ctx, duel) {
     const sky = ctx.createLinearGradient(0, 0, 0, arena.height);
     sky.addColorStop(0, '#172939');
@@ -216,6 +248,7 @@ const ChessDuels = (() => {
     let duel;
     let pieces;
     let finish;
+    let computer = false;
 
     function render() {
       draw(context, duel);
@@ -234,6 +267,7 @@ const ChessDuels = (() => {
       const command = commandFor(event);
       if (!command) return;
       event.preventDefault();
+      if (computer && command.startsWith('b')) return;
       if (event.type === 'keyup') {
         held.delete(command);
       } else {
@@ -252,10 +286,11 @@ const ChessDuels = (() => {
       finish(duel.winner);
     });
 
-    return function start(attacker, defender, onFinish) {
+    return function start(attacker, defender, onFinish, againstComputer = false) {
       pieces = [attacker, defender];
       duel = new Duel(attacker, defender);
       finish = onFinish;
+      computer = againstComputer;
       held.clear();
       pressed.clear();
       prompt.textContent = '';
@@ -268,7 +303,7 @@ const ChessDuels = (() => {
         card.querySelector('.duel-weapon').textContent = duel.fighters[index].weapon.name;
         card.querySelector('.duel-keys').textContent = white
           ? 'ㅈ 점프 · ㅁ/ㅇ 이동 · ㄴ 내려가기 · ㄱ 공격'
-          : '↑ 점프 · ←/→ 이동 · ↓ 내려가기 · Enter 공격';
+          : computer ? 'AI가 이동하고 공격해요.' : '↑ 점프 · ←/→ 이동 · ↓ 내려가기 · Enter 공격';
         actors[index].replaceChildren(pieceNode(piece));
       });
 
@@ -281,10 +316,13 @@ const ChessDuels = (() => {
         const dt = last === null ? 0 : Math.min(.045, (now - last) / 1000);
         last = now;
         if (dt > 0) {
-          const inputs = pieces.map(piece => Object.fromEntries(actions.map(action => {
-            const command = colorOf(piece) + action[0].toUpperCase() + action.slice(1);
-            return [action, held.has(command) || pressed.has(command)];
-          })));
+          const inputs = pieces.map((piece, index) => {
+            if (computer && colorOf(piece) === 'b') return computerInput(duel, index);
+            return Object.fromEntries(actions.map(action => {
+              const command = colorOf(piece) + action[0].toUpperCase() + action.slice(1);
+              return [action, held.has(command) || pressed.has(command)];
+            }));
+          });
           pressed.clear();
           duel.step(dt, inputs);
           render();
@@ -302,7 +340,7 @@ const ChessDuels = (() => {
     };
   }
 
-  return { Duel, arena, commandFor, connect };
+  return { Duel, arena, commandFor, computerInput, connect };
 })();
 
 if (typeof module !== 'undefined') module.exports = ChessDuels;

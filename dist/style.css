@@ -45,10 +45,14 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.match-settings {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
 .mode-picker {
   position: relative;
-  margin-left: auto;
-  flex: none;
+  min-width: 0;
 }
 .mode-picker::after {
   content: "";
@@ -508,6 +512,12 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
   h1 { font-size: 1rem; }
   .mode-picker select { font-size: .8125rem; padding-inline: 7px 25px; }
   .mode-picker::after { right: 10px; }
+}
+@media (max-width: 460px) {
+  .masthead-inner { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .match-settings { width: 100%; margin-left: 0; }
+  .mode-picker:first-child { flex: 1; }
+  .mode-picker select { width: 100%; }
 }
 
 .duel-arena {
