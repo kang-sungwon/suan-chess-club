@@ -35,8 +35,8 @@ const drawReasons = {
   repetition: '같은 포지션 3회 반복',
   'scp-draw': '두 킹이 동시에 SCP의 영향을 받았어요.',
 };
-const colorName = color => ({ w: '백', b: '흑', r: '적', u: '청' })[color];
-const colorClass = color => ({ w: 'white', b: 'black', r: 'red', u: 'blue' })[color];
+const colorName = color => ({ w: '백', b: '흑', r: '적', u: '청', g: '초록', y: '노랑', v: '보라' })[color];
+const colorClass = color => ({ w: 'white', b: 'black', r: 'red', u: 'blue', g: 'green', y: 'yellow', v: 'purple' })[color];
 const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, colorOf });
 
 let game = new Chess();
@@ -137,6 +137,7 @@ function renderParty() {
   const wasFocused = board.contains(document.activeElement);
   const cells = document.createDocumentFragment();
   board.classList.add('party-board');
+  board.classList.toggle('seven-player-board', game.sides.length === 7);
   board.classList.toggle('siege-board', Boolean(boss?.units));
   board.classList.remove('fog-board');
   board.style.setProperty('--columns', size);
@@ -742,7 +743,7 @@ function render(changed = false) {
     renderParty();
     return;
   }
-  board.classList.remove('party-board', 'siege-board');
+  board.classList.remove('party-board', 'siege-board', 'seven-player-board');
   board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
@@ -1341,7 +1342,9 @@ function reset(settings) {
   perspective = 'w';
   selection = null;
   usingPower = false;
-  focusedSquare = isParty() ? game.size * (game.size - 2) + Math.floor(game.size / 2) : 52;
+  focusedSquare = playerCount === 7
+    ? game.position.board.findIndex(unit => unit?.side === 'w' && unit.kind === 'p')
+    : isParty() ? game.size * (game.size - 2) + Math.floor(game.size / 2) : 52;
   render(true);
   focusSquare(focusedSquare);
   scheduleComputer();

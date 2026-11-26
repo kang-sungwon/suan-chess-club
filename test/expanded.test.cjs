@@ -566,3 +566,35 @@ test('phase-two gear reversal changes the exit order', () => {
   assert.deepEqual([...result.boss.gears].filter(index => gears.includes(index)), [...gears].reverse());
   assert.equal(rules.gearExit(result.boss, board, gears[1]), gears[0]);
 });
+
+test('seven-player chess starts 112 pieces in seven armies and rotates through all seven seats', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(7);
+  assert.equal(game.size, 22);
+  assert.equal(game.position.board.filter(Boolean).length, 112);
+  assert.equal(game.sides.length, 7);
+  for (const side of game.sides) {
+    assert.equal(game.position.board.filter(unit => unit?.side === side).length, 16);
+    assert.equal(game.position.turn, side);
+    const move = game.moves().find(option => game.position.board[option.from].kind === 'p');
+    assert.ok(move, side + ' can move a pawn');
+    assert.ok(game.play(move.from, move.to, move.promotion));
+  }
+  assert.equal(game.position.turn, 'w');
+  assert.ok(game.undo());
+  assert.equal(game.position.turn, game.sides.at(-1));
+});
+
+test('seven-player boss arenas preserve every army and the complete giant footprint', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  for (const id of ['machine', 'otter', 'all']) {
+    const game = new MultiChess(7, { boss: id });
+    const { board, boss } = game.position;
+    assert.equal(board.filter(unit => unit && unit.side !== 'boss').length, 112);
+    for (const unit of boss.units ?? [boss]) {
+      assert.ok(unit.cells.every(index => board[index]?.id === unit.id));
+    }
+    if (id === 'otter') assert.equal(boss.cells.length, 25);
+    assert.equal(game.status().type, 'active');
+  }
+});

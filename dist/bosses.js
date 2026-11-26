@@ -53,7 +53,6 @@ const ChessBosses = ((otter, machine) => {
   };
   const landingKinds = ['charge', 'blink', 'pounce', 'eclipse'];
   const shiftKinds = ['shockwave', 'pull', 'reverse', 'gust'];
-  const pawns = { w: [-1, 0], b: [1, 0], r: [0, 1], u: [0, -1] };
   const isPlayer = unit => unit && unit.side !== 'boss';
   const distance = (game, from, to) => Math.abs(Math.floor(from / game.size) - Math.floor(to / game.size))
     + Math.abs(from % game.size - to % game.size);
@@ -224,7 +223,7 @@ const ChessBosses = ((otter, machine) => {
       const dx = Math.sign(from % game.size - boss.index % game.size) * sign;
       const to = direction === 'slide' ? game.offset(from, 0, 1) : game.offset(from, dy, dx);
       if (to === -1 || board[to] || boss.spikes.has(to)) continue;
-      const kind = unit.kind === 'p' && game.offset(to, ...pawns[unit.side]) === -1 ? 'q' : unit.kind;
+      const kind = unit.kind === 'p' && game.pawnForward(to, unit.side) === -1 ? 'q' : unit.kind;
       board[to] = { kind, side: unit.side };
       board[from] = null;
       const frozen = boss.frozen.get(from);
@@ -243,7 +242,7 @@ const ChessBosses = ((otter, machine) => {
     for (const [i, from] of targets.entries()) {
       const to = targets[(i + 1) % targets.length];
       const unit = pieces[i];
-      const kind = unit.kind === 'p' && game.offset(to, ...pawns[unit.side]) === -1 ? 'q' : unit.kind;
+      const kind = unit.kind === 'p' && game.pawnForward(to, unit.side) === -1 ? 'q' : unit.kind;
       board[to] = { kind, side: unit.side };
       if (freezes[i]) boss.frozen.set(to, freezes[i]);
       else boss.frozen.delete(to);

@@ -1,13 +1,18 @@
 'use strict';
 
 const ChessMultiplayer = (bossRules => {
-  const sides = ['w', 'b', 'r', 'u'];
+  const sides = ['w', 'b', 'r', 'u', 'g', 'y', 'v'];
   const armies = 'rnbqkbnr';
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   const diagonal = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
   const adjacent = [...straight, ...diagonal];
   const knight = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-  const directions = { w: [-1, 0], b: [1, 0], r: [0, 1], u: [0, -1] };
+  const north = [-1, 0];
+  const south = [1, 0];
+  const east = [0, 1];
+  const west = [0, -1];
+  const directions = { w: north, b: south, r: east, u: west, g: north, y: south, v: east };
+  const boardSizes = { 2: 8, 3: 12, 4: 14, 7: 22 };
   const steps = { r: straight, b: diagonal, q: adjacent, k: adjacent, n: knight };
   const sliding = new Set(['r', 'b', 'q']);
   const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
@@ -15,8 +20,10 @@ const ChessMultiplayer = (bossRules => {
 
   class MultiChess {
     constructor(count, { boss = null } = {}) {
-      this.size = boss === 'otter' ? 8 + count * 2 : boss === 'all' ? 10 + count * 2 : [8, 12, 14][count - 2];
-      this.corner = (this.size - 8) / 2;
+      const wide = count === 7;
+      const bossSize = boss === 'otter' ? 8 + count * 2 : boss === 'all' ? 10 + count * 2 : 0;
+      this.size = wide ? boardSizes[count] : Math.max(boardSizes[count], bossSize);
+      this.corner = wide ? 3 : (this.size - 8) / 2;
       this.sides = sides.slice(0, count);
       this.history = [];
       const edge = this.size - 1;
@@ -24,7 +31,10 @@ const ChessMultiplayer = (bossRules => {
         w: (at, depth) => [edge - depth, at],
         b: (at, depth) => [depth, count === 2 ? at : edge - at],
         r: (at, depth) => [at, depth],
-        u: (at, depth) => [edge - at, edge - depth],
+        u: (at, depth) => [edge - at - (wide ? 4 : 0), edge - depth],
+        g: (at, depth) => [edge - depth, at + 8],
+        y: (at, depth) => [depth, edge - at - 8],
+        v: (at, depth) => [at + 8, depth],
       };
       const board = Array(this.size ** 2).fill(null);
       for (const side of this.sides) {
@@ -55,6 +65,10 @@ const ChessMultiplayer = (bossRules => {
       return this.cell(Math.floor(index / this.size) + dy, index % this.size + dx);
     }
 
+    pawnForward(index, side) {
+      return this.offset(index, ...directions[side]);
+    }
+
     name(index) {
       return String.fromCharCode(97 + index % this.size) + (this.size - Math.floor(index / this.size));
     }
@@ -71,16 +85,16 @@ const ChessMultiplayer = (bossRules => {
         if (kind === 'p') {
           const [dy, dx] = directions[turn];
           const add = to => {
-            if (this.offset(to, dy, dx) === -1) {
+            if (this.pawnForward(to, turn) === -1) {
               for (const promotion of 'qrbn') options.push({ from, to, promotion });
             } else {
               options.push({ from, to });
             }
           };
-          const one = this.offset(from, dy, dx);
+          const one = this.pawnForward(from, turn);
           if (one !== -1 && !board[one] && !blocked(one)) {
             add(one);
-            const two = this.offset(one, dy, dx);
+            const two = this.pawnForward(one, turn);
             if (piece.first && two !== -1 && !board[two] && !blocked(two)) add(two);
           }
           for (const side of [-1, 1]) {
@@ -144,7 +158,7 @@ const ChessMultiplayer = (bossRules => {
       const gearWarp = gearExit === -1 ? null : { from: to, to: gearExit };
       if (gearWarp) {
         const unit = board[to];
-        const kind = unit.kind === 'p' && this.offset(gearExit, ...directions[unit.side]) === -1 ? 'q' : unit.kind;
+        const kind = unit.kind === 'p' && this.pawnForward(gearExit, unit.side) === -1 ? 'q' : unit.kind;
         board[gearExit] = { ...unit, kind };
         board[to] = null;
       }
