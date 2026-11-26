@@ -38,7 +38,9 @@ const ChessMultiplayer = (bossRules => {
       this.position = { board, turn: 'w', alive: this.sides };
       if (boss) {
         this.position.boss = bossRules.start(this, boss);
-        board[this.position.boss.index] = { side: 'boss', kind: 'boss' };
+        for (const unit of this.position.boss.units ?? [this.position.boss]) {
+          board[unit.index] = { side: 'boss', kind: 'boss', id: unit.id };
+        }
       }
     }
 
@@ -116,15 +118,10 @@ const ChessMultiplayer = (bossRules => {
       const board = before.board.slice();
       const moving = board[from];
       const target = board[to];
-      let boss = before.boss && { ...before.boss };
       const hitBoss = target?.kind === 'boss';
-      const absorbed = hitBoss ? Math.min(boss.shield, bossDamage[moving.kind]) : 0;
-      const damage = hitBoss ? Math.min(boss.hp, bossDamage[moving.kind] - absorbed) : 0;
-      if (hitBoss) {
-        boss.shield -= absorbed;
-        boss.hp -= damage;
-      }
-      const stayed = hitBoss && boss.hp > 0;
+      const hit = hitBoss ? bossRules.damageBoss(before.boss, to, bossDamage[moving.kind], from, this.sides.length) : null;
+      let boss = hit?.state ?? before.boss;
+      const stayed = hitBoss && !hit.defeated;
       const captured = stayed ? null : target;
       const eliminated = [];
       let alive = [...before.alive];
@@ -162,10 +159,11 @@ const ChessMultiplayer = (bossRules => {
       }
       this.position = { board, turn: alive.length === 1 ? alive[0] : turn, alive };
       if (boss) this.position.boss = boss;
-      const san = hitBoss ? this.name(from) + ' → 보스 · 피해 ' + damage + (absorbed ? ' · 방어 ' + absorbed : '')
+      const san = hitBoss ? this.name(from) + ' → ' + bosses[target.id].name + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
-      if (hitBoss) record.bossDamage = damage;
+      if (hitBoss) record.bossDamage = hit.inflicted;
+      if (hit?.defeated) record.bossDefeated = hit.defeated;
       if (bossAction) record.bossAction = bossAction;
       if (bossAction?.strike) record.bossStrike = bossAction.strike;
       this.history.push(record);
@@ -205,10 +203,12 @@ const ChessMultiplayer = (bossRules => {
 
     chooseAgainstBoss() {
       const { board, turn, boss } = this.position;
-      const distance = index => Math.max(
-        Math.abs(Math.floor(index / this.size) - Math.floor(boss.index / this.size)),
-        Math.abs(index % this.size - boss.index % this.size),
-      );
+      const targets = (boss.units ?? [boss]).filter(unit => unit.hp > 0);
+      const targetSquares = new Map(targets.map(unit => [unit.index, unit]));
+      const distance = index => Math.min(...targets.map(unit => Math.max(
+        Math.abs(Math.floor(index / this.size) - Math.floor(unit.index / this.size)),
+        Math.abs(index % this.size - unit.index % this.size),
+      )));
       const king = board.findIndex(unit => unit?.side === turn && unit.kind === 'k');
       const royalDanger = new Set(boss.danger);
       if ((boss.ply + 1) % this.sides.length === 0) {
@@ -224,8 +224,9 @@ const ChessMultiplayer = (bossRules => {
         if (move.promotion && move.promotion !== 'q') continue;
         const { from, to } = move;
         const unit = board[from];
-        const damage = to === boss.index ? bossDamage[unit.kind] : 0;
-        if (damage >= boss.hp + boss.shield) return move;
+        const target = targetSquares.get(to);
+        const damage = target ? bossDamage[unit.kind] : 0;
+        if (target && damage >= target.hp + target.shield) return move;
         const destination = damage ? from : to;
         const kingAfter = from === king ? destination : king;
         const soldier = board[to]?.kind === 'soldier';
@@ -237,7 +238,7 @@ const ChessMultiplayer = (bossRules => {
           const after = board.slice();
           after[from] = null;
           after[to] = { side: turn, kind: move.promotion ?? unit.kind };
-          if (this.moves(to, { ...this.position, board: after }).some(option => option.to === boss.index)) score += 12;
+          if (this.moves(to, { ...this.position, board: after }).some(option => targetSquares.has(option.to))) score += 12;
           if (move.promotion) score += 4;
         }
         score += Math.random() * .65;

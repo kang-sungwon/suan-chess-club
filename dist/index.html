@@ -6,16 +6,16 @@
   <meta name="description" content="한 화면에서 최대 네 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=boss-abilities">
+  <link rel="stylesheet" href="style.css?v=boss-siege">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=ai-spectator" defer></script>
   <script src="rules.js?v=ai-spectator" defer></script>
   <script src="computer.js?v=ai-spectator" defer></script>
-  <script src="bosses.js?v=boss-abilities" defer></script>
-  <script src="multiplayer.js?v=boss-abilities" defer></script>
+  <script src="bosses.js?v=boss-siege" defer></script>
+  <script src="multiplayer.js?v=boss-siege" defer></script>
   <script src="duel.js?v=ai-spectator" defer></script>
-  <script src="game.js?v=boss-abilities" defer></script>
+  <script src="game.js?v=boss-siege" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -41,6 +41,7 @@
             <option value="scp">12번 · SCP 모드</option>
             <option value="chaos">13번 · 막장 모드</option>
             <option value="boss">14번 · 보스 대결</option>
+            <option value="siege">15번 · 보스 총공세</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -89,9 +90,18 @@
             <progress id="boss-health" aria-label="보스 체력"></progress>
             <span id="boss-hp"></span>
           </div>
+          <strong id="boss-phase" class="boss-phase"></strong>
           <p id="boss-description"></p>
           <p id="boss-pattern" role="status"></p>
         </div>
+      </section>
+      <section id="siege-panel" class="siege-panel" aria-label="보스 총공세 정보" hidden>
+        <div class="siege-heading">
+          <h2>보스 총공세</h2>
+          <span id="siege-remaining"></span>
+        </div>
+        <p id="siege-pattern" role="status"></p>
+        <ul id="siege-roster" class="siege-roster"></ul>
       </section>
       <div id="party-players" class="party-players" aria-label="참가자" hidden></div>
       <div id="spectator-controls" class="spectator-controls" role="group" aria-label="AI 대결 관람 조작" hidden>

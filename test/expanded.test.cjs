@@ -167,9 +167,9 @@ test('the boss warns for one full cycle and then knocks out a king on a warned s
   assert.equal(game.position.turn, 'b');
 });
 
-test('the five boss difficulties have increasing health and distinct attack zones', () => {
+test('the original five boss difficulties have increasing health and distinct attack zones', () => {
   const { MultiChess, bosses } = require('../dist/multiplayer');
-  const entries = Object.keys(bosses);
+  const entries = Object.keys(bosses).slice(0, 5);
   assert.equal(entries.length, 5);
   let previousHp = 0;
   const skills = [];
@@ -309,4 +309,93 @@ test('the hydra freezes a chosen piece for one cycle and later heals its wounds'
   const hp = game.position.boss.hp;
   assert.equal(step().bossAction.healed, 6);
   assert.equal(game.position.boss.hp, hp + 6);
+});
+
+test('eight bosses have distinct phase-two openings and healing cannot revert an unlocked phase', () => {
+  const { MultiChess, bosses } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  assert.equal(Object.keys(bosses).length, 8);
+  for (const [id, profile] of Object.entries(bosses)) {
+    const game = new MultiChess(2, { boss: id });
+    const { boss, board } = game.position;
+    assert.equal(boss.phase, 1);
+    const entering = { ...boss, ply: 1, hp: Math.floor(boss.maxHp / 2) };
+    const { boss: second } = rules.advance(game, entering, board.slice());
+    assert.equal(second.phase, 2);
+    assert.ok(!profile.skills.includes(second.intent.kind));
+    const healed = { ...second, hp: second.maxHp };
+    const { boss: after } = rules.advance(game, healed, board.slice());
+    assert.equal(after.phase, 2);
+  }
+});
+
+test('all-boss mode fields every boss, warns multiple attacks and requires all bosses to fall', () => {
+  const { MultiChess, bosses } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'all' });
+  assert.equal(game.position.boss.units.length, Object.keys(bosses).length);
+  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 8);
+  const step = () => {
+    const move = game.moves().find(option => game.position.board[option.to]?.kind !== 'boss');
+    return game.play(move.from, move.to, move.promotion);
+  };
+  step();
+  step();
+  assert.ok(game.position.boss.intents.length > 1);
+  step();
+  assert.ok(step().bossAction.actions.length > 1);
+
+  const from = game.position.board.findIndex(unit => unit?.side === game.position.turn && unit.kind === 'q');
+  const target = game.position.boss.units.find(unit => unit.hp);
+  const open = [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [-1, 1], [1, -1], [1, 1]]
+    .map(([dy, dx]) => game.offset(target.index, dy, dx))
+    .find(index => index !== -1 && game.position.board[index]?.side !== 'boss');
+  assert.ok(open >= 0);
+  game.position.board[open] = { side: game.position.turn, kind: 'q' };
+  if (from !== -1 && from !== open) game.position.board[from] = null;
+  const weakened = { ...target, hp: 1, shield: 0 };
+  game.position.boss.units = game.position.boss.units.map(unit => unit.id === target.id ? weakened : unit);
+  const hit = game.play(open, target.index);
+  assert.equal(hit.bossDefeated, target.id);
+  assert.equal(game.status().type, 'active');
+  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, 7);
+  assert.ok(game.undo());
+  assert.equal(game.position.board[target.index].kind, 'boss');
+});
+
+test('a magnet moves a piece toward the boss and the mirror shield freezes its attacker', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const magnet = new MultiChess(2, { boss: 'magnet' });
+  const { boss, board } = magnet.position;
+  const from = magnet.offset(boss.index, 0, 2);
+  const destination = magnet.offset(boss.index, 0, 1);
+  board[from] = { side: 'w', kind: 'n' };
+  const prepared = rules.advance(magnet, { ...boss, ply: 1 }, board).boss;
+  const result = rules.advance(magnet, { ...prepared, ply: 3 }, board);
+  assert.ok(result.event.displaced.some(move => move.from === from && move.to === destination));
+  assert.equal(board[destination].kind, 'n');
+
+  const warden = new MultiChess(2, { boss: 'warden' });
+  const at = warden.offset(warden.position.boss.index, 0, 1);
+  const ward = { ...warden.position.boss, shield: 8, mirror: true };
+  const hit = rules.damageBoss(ward, ward.index, 7, at, 2);
+  assert.equal(hit.inflicted, 0);
+  assert.ok(hit.state.frozen.has(at));
+  assert.ok(!ward.frozen.has(at));
+});
+
+test('defeating the last live boss ends all-boss mode and cancels its telegraph', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'all' });
+  const { boss, board } = game.position;
+  const final = boss.units[0];
+  for (const unit of boss.units.slice(1)) board[unit.index] = null;
+  boss.units = boss.units.map(unit => ({ ...unit, hp: unit === final ? 1 : 0 }));
+  boss.hp = 1;
+  const from = game.offset(final.index, 1, 0);
+  board[from] = { side: 'w', kind: 'q' };
+  assert.equal(game.play(from, final.index).bossDefeated, final.id);
+  assert.equal(game.status().type, 'boss-win');
+  assert.equal(game.position.boss.intents.length, 0);
+  assert.equal(game.position.boss.danger.size, 0);
 });

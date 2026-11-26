@@ -113,16 +113,30 @@ function partyLabel(side) {
 function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
-  const marks = new Set(boss?.intent?.cells);
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
+  const marks = new Map();
+  const intents = boss?.intents ?? (boss?.intent ? [boss.intent] : []);
+  for (const intent of intents) {
+    for (const index of intent.cells) {
+      if (!marks.get(index)?.lethal) marks.set(index, intent);
+    }
+  }
+  const bossUnits = new Map((boss?.units ?? (boss ? [boss] : []))
+    .filter(unit => unit.hp).map(unit => [unit.index, unit]));
   const status = game.status();
   renderSpectatorControls(status);
   const active = status.type === 'active';
   const options = new Set(active && selection !== null ? game.moves(selection).map(move => move.to) : []);
   const last = history.at(-1);
+  const strikes = new Map();
+  const action = last?.bossAction;
+  for (const attack of action?.actions ?? (action ? [action] : [])) {
+    for (const index of attack.strike ?? []) strikes.set(index, attack.kind);
+  }
   const wasFocused = board.contains(document.activeElement);
   const cells = document.createDocumentFragment();
   board.classList.add('party-board');
+  board.classList.toggle('siege-board', Boolean(boss?.units));
   board.classList.remove('fog-board');
   board.style.setProperty('--columns', size);
 
@@ -138,11 +152,11 @@ function renderParty() {
     }
     const unit = position.board[index];
     const coordinate = game.name(index);
-    const bossHere = unit?.kind === 'boss';
+    const bossHere = bossUnits.get(index);
     const soldier = unit?.kind === 'soldier';
     const spike = boss?.spikes.has(index);
     const frozen = boss?.frozen.has(index);
-    const marked = marks.has(index);
+    const marked = marks.get(index);
     const danger = boss?.danger.has(index);
     const tile = element('button', 'square');
     tile.type = 'button';
@@ -154,25 +168,27 @@ function renderParty() {
     tile.classList.toggle('last', last?.from === index || last?.to === index);
     tile.classList.toggle('reachable', options.has(index));
     tile.classList.toggle('capture', options.has(index) && Boolean(unit));
-    tile.classList.toggle('boss-square', bossHere);
+    tile.classList.toggle('boss-square', Boolean(bossHere));
     tile.classList.toggle('boss-threat', Boolean(danger));
-    tile.classList.toggle('boss-marked', marked);
-    tile.classList.toggle('boss-struck', Boolean(last?.bossStrike?.has(index)));
+    tile.classList.toggle('boss-marked', Boolean(marked));
+    tile.classList.toggle('boss-struck', strikes.has(index));
     tile.classList.toggle('boss-frozen', Boolean(frozen));
-    if (marked) tile.dataset.bossSkill = boss.intent.kind;
-    if (last?.bossStrike?.has(index)) tile.dataset.bossStrike = last.bossAction.kind;
+    if (marked) tile.dataset.bossSkill = marked.kind;
+    if (strikes.has(index)) tile.dataset.bossStrike = strikes.get(index);
     tile.setAttribute('aria-label', [
       coordinate,
-      bossHere ? bossProfile.name : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
+      bossHere ? ChessMultiplayer.bosses[bossHere.id].name + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
+        : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
       spike && '가시 장벽으로 이동 불가',
       frozen && '움직일 수 없는 기물',
-      marked && boss.intent.label + ' 예고',
+      marked && marked.label + ' 예고',
       options.has(index) && (bossHere ? '보스 공격 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
     if (unit?.side === position.turn && !frozen && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
     if (bossHere) {
       const marker = element('span', 'boss-art');
-      marker.dataset.boss = boss.id;
+      marker.dataset.boss = bossHere.id;
+      marker.classList.toggle('boss-enraged', bossHere.phase === 2);
       marker.setAttribute('aria-hidden', 'true');
       tile.append(marker);
     } else if (soldier) {
@@ -212,15 +228,18 @@ function renderParty() {
   get('turn-icon').closest('.status-card').classList.toggle('alert', !active);
   if (boss && !active) {
     const won = status.type === 'boss-win';
-    updateText('status-title', won ? '연합 승리' : bossProfile.name + ' 승리');
-    updateText('status-detail', won ? bossProfile.name + '을 쓰러뜨렸어요.' : '모든 팀이 탈락했어요.');
+    updateText('status-title', won ? '연합 승리' : (bossProfile?.name ?? '보스 연합') + ' 승리');
+    updateText('status-detail', won ? (bossProfile?.name ?? '모든 보스') + '을 쓰러뜨렸어요.' : '모든 팀이 탈락했어요.');
   } else {
     updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
     updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? computerStatusText() : '기물을 선택해 수를 두세요.');
   }
   if (boss) {
-    renderBossPanel(boss, active);
-    updateText('mode-notice', '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
+    if (boss.units) renderSiegePanel(boss, active);
+    else renderBossPanel(boss, active);
+    updateText('mode-notice', boss.units
+      ? '여덟 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 공격해요.'
+      : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
   } else {
     updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
   }
@@ -246,10 +265,13 @@ function describeBossAction(action) {
   if (!action) return '';
   return [
     action.title,
+    action.actions?.map(attack => ChessMultiplayer.bosses[attack.bossId].name + ' ' + describeBossAction(attack)).join(' / '),
     action.spawned?.length && '군사 ' + action.spawned.length + '기 등장',
     action.soldiers?.length && '군사 ' + action.soldiers.length + '기 이동',
     action.frozen?.length && '기물 ' + action.frozen.length + '기 정지',
     action.healed && 'HP +' + action.healed,
+    action.shield && '방어막 ' + action.shield,
+    action.displaced?.length && '기물 ' + action.displaced.length + '기 이동',
     action.movement && '→ ' + game.name(action.movement.to),
   ].filter(Boolean).join(' · ');
 }
@@ -257,18 +279,46 @@ function describeBossAction(action) {
 function renderBossPanel(boss, active) {
   const preview = get('boss-preview');
   preview.dataset.boss = boss.id;
-  preview.classList.toggle('boss-enraged', boss.id !== 'golem' && boss.hp > 0 && boss.hp * 2 <= boss.maxHp);
+  preview.classList.toggle('boss-enraged', boss.hp > 0 && boss.phase === 2);
   const meter = get('boss-health');
   meter.max = boss.maxHp;
   meter.value = boss.hp;
   updateText('boss-hp', 'HP ' + boss.hp + '/' + boss.maxHp + (boss.shield ? ' · 방어막 ' + boss.shield : ''));
-  updateText('boss-description', ChessMultiplayer.bosses[boss.id].description);
+  const profile = ChessMultiplayer.bosses[boss.id];
+  const skills = (boss.phase === 2 ? profile.phaseTwo : profile.skills).map(skill => ChessBosses.titles[skill]);
+  updateText('boss-phase', boss.phase + '페이즈');
+  updateText('boss-description', skills.join(' · '));
   const selected = game.position.board[selection];
   const attack = selected && ChessMultiplayer.bossDamage[selected.kind];
   const note = boss.intent
     ? boss.intent.label + '까지 ' + (playerCount * 2 - boss.ply % (playerCount * 2)) + '수'
     : describeBossAction(game.history.at(-1)?.bossAction) || '다음 능력을 준비하고 있어요.';
   updateText('boss-pattern', !active ? '' : note + (attack ? ' · 선택한 기물 피해 ' + attack : ''));
+}
+
+function renderSiegePanel(boss, active) {
+  const remaining = boss.units.filter(unit => unit.hp).length;
+  updateText('siege-remaining', remaining + '/' + boss.units.length + '마리 · HP ' + boss.hp + '/' + boss.maxHp);
+  const due = playerCount * 2 - boss.ply % (playerCount * 2);
+  const warnings = boss.intents.map(intent => ChessMultiplayer.bosses[intent.id].name + ' ' + intent.label);
+  const note = warnings.length ? warnings.join(' / ') + '까지 ' + due + '수'
+    : describeBossAction(game.history.at(-1)?.bossAction) || '보스들이 다음 공격을 준비하고 있어요.';
+  updateText('siege-pattern', active ? note : '');
+  const roster = get('siege-roster');
+  roster.replaceChildren(...boss.units.map(unit => {
+    const card = element('li', 'siege-boss');
+    card.classList.toggle('defeated', !unit.hp);
+    if (boss.intents.some(intent => intent.id === unit.id)) card.classList.add('preparing');
+    const art = element('span', 'boss-art');
+    art.dataset.boss = unit.id;
+    art.setAttribute('aria-hidden', 'true');
+    const text = element('div');
+    text.append(element('strong', '', ChessMultiplayer.bosses[unit.id].name), element('p', '', unit.hp
+      ? 'HP ' + unit.hp + '/' + unit.maxHp + ' · ' + unit.phase + '페이즈' + (unit.shield ? ' · 방어 ' + unit.shield : '')
+      : '격파'));
+    card.append(art, text);
+    return card;
+  }));
 }
 
 function renderPlayer(id, color, status) {
@@ -648,7 +698,8 @@ function renderSpectatorControls(status) {
 function render(changed = false) {
   const party = isParty();
   get('party-players').hidden = !party;
-  get('boss-panel').hidden = !game.position.boss;
+  get('boss-panel').hidden = !game.position.boss || Boolean(game.position.boss.units);
+  get('siege-panel').hidden = !game.position.boss?.units;
   get('top-player').hidden = party;
   get('bottom-player').hidden = party;
   get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos';
@@ -659,7 +710,7 @@ function render(changed = false) {
     renderParty();
     return;
   }
-  board.classList.remove('party-board');
+  board.classList.remove('party-board', 'siege-board');
   board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
@@ -976,10 +1027,11 @@ function play(from, to, promotion, duelWinner) {
 
 function animateBossAction(action) {
   if (!action) return;
+  for (const attack of action.actions ?? []) animateBossAction(attack);
   if (action.movement) {
     const { from, to } = action.movement;
     animatePiece(squareAt(to)?.querySelector('.boss-art'), [
-      { transform: moveTransform(from, to) + ' scale(.85)', opacity: action.kind === 'blink' ? .25 : 1 },
+      { transform: moveTransform(from, to) + ' scale(.85)', opacity: ['blink', 'eclipse'].includes(action.kind) ? .25 : 1 },
       { transform: 'none', opacity: 1 },
     ], { duration: 390, easing: 'cubic-bezier(.18,.76,.29,1)' });
   }
@@ -989,11 +1041,12 @@ function animateBossAction(action) {
     ], { duration: 270, easing: 'ease-out' });
   }
   for (const index of action.spawned ?? []) animateBurst(index, '.boss-soldier');
+  for (const { from, to } of action.displaced ?? []) slidePiece(from, to);
 }
 
 function finishMove(move) {
   if (!move) return;
-  const hitBoss = move.bossDamage !== undefined && game.position.boss.hp > 0;
+  const hitBoss = move.bossDamage !== undefined && !move.bossDefeated;
   focusedSquare = move.portal?.to ?? (move.hit || move.power || hitBoss ? move.from : move.to);
   const fall = move.falls?.find(event => event.from === move.from);
   if (fall) focusedSquare = fall.hole;
@@ -1002,8 +1055,8 @@ function finishMove(move) {
   render(true);
   if (isParty()) {
     if (!reducedMotion.matches) {
-      if (hitBoss && !move.bossAction?.movement) animateBurst(move.to, '.boss-art');
-      else if (!hitBoss && !move.bossAction?.movement) slidePiece(move.from, move.to);
+      if (hitBoss) animateBurst(move.to, '.boss-art');
+      else if (squareAt(move.to)?.querySelector('.piece')) slidePiece(move.from, move.to);
       animateBossAction(move.bossAction);
     }
   } else animateMove(move);
@@ -1197,7 +1250,7 @@ powerButton.addEventListener('click', () => {
 });
 
 function modeForPlayers(requestedMode, count) {
-  return count === 2 || requestedMode === 'classic' || requestedMode === 'boss' ? requestedMode : 'classic';
+  return count === 2 || ['classic', 'boss', 'siege'].includes(requestedMode) ? requestedMode : 'classic';
 }
 
 function reset(settings) {
@@ -1211,8 +1264,8 @@ function reset(settings) {
   spectatorPaused = false;
   for (const option of modePicker.options) option.disabled = option.value !== modeForPlayers(option.value, playerCount);
   opponentPicker.options[0].textContent = playerCount + '인 대전';
-  game = playerCount > 2 || mode === 'boss' ? new ChessMultiplayer.MultiChess(playerCount, {
-    boss: mode === 'boss' ? bossChoice : null,
+  game = playerCount > 2 || ['boss', 'siege'].includes(mode) ? new ChessMultiplayer.MultiChess(playerCount, {
+    boss: mode === 'siege' ? 'all' : mode === 'boss' ? bossChoice : null,
   }) : new Chess(undefined, {
     chaos: mode === 'chaos',
     walls: mode === 'walls',

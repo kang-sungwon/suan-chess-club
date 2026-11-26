@@ -8,41 +8,94 @@ const ChessBosses = (() => {
   const profiles = {
     golem: {
       name: '바위 골렘', difficulty: '입문', hp: 24, skills: ['summon', 'guard', 'quake'],
-      description: '돌 군사를 소환하고, 돌갑옷으로 피해를 막은 뒤 십자 방향에 지진을 일으켜요.',
+      phaseTwo: ['shockwave', 'guard', 'summon', 'quake'],
     },
     scorpion: {
       name: '가시 전갈', difficulty: '쉬움', hp: 30, skills: ['spikes', 'venom', 'pounce'],
-      description: '길을 막는 가시를 뽑고, 독으로 기물을 마비시키며, 예고된 칸으로 뛰어들어요.',
+      phaseTwo: ['cage', 'pounce', 'venom', 'spikes'],
     },
     dragon: {
       name: '흑요석 용', difficulty: '보통', hp: 38, skills: ['breath', 'charge', 'summon'],
-      description: '불꽃을 뿜고 경로를 쓸며 돌진하거나 군사를 소환해요. 체력이 절반이 되면 돌진이 길어져요.',
+      phaseTwo: ['eruption', 'charge', 'breath', 'summon'],
     },
     hydra: {
       name: '서리 히드라', difficulty: '어려움', hp: 46, skills: ['lightning', 'frost', 'heal'],
-      description: '여러 칸에 벼락을 떨어뜨리고, 서리로 기물을 얼리며, 자기 체력을 회복해요.',
+      phaseTwo: ['overload', 'frost', 'heal', 'lightning'],
     },
     void: {
       name: '공허의 군주', difficulty: '극한', hp: 56, skills: ['summon', 'blink', 'lightning', 'rifts'],
-      rageSkills: ['blink', 'lightning', 'rifts', 'summon'],
-      description: '그림자 군사와 균열을 만들어요. 체력이 절반이 되면 더 멀리 순간이동하고 더 많은 칸에 벼락을 떨어뜨려요.',
+      phaseTwo: ['eclipse', 'blink', 'lightning', 'rifts', 'summon'],
+    },
+    magnet: {
+      name: '자석 거신', difficulty: '보통', hp: 41, skills: ['pull', 'guard', 'quake'],
+      phaseTwo: ['reverse', 'pull', 'guard', 'shockwave'],
+    },
+    phoenix: {
+      name: '폭풍 불사조', difficulty: '어려움', hp: 49, skills: ['gust', 'lightning', 'heal'],
+      phaseTwo: ['rebirth', 'eruption', 'charge', 'lightning'],
+    },
+    warden: {
+      name: '거울 수호자', difficulty: '극한', hp: 61, skills: ['mirror', 'guard', 'blink'],
+      phaseTwo: ['reflection', 'cage', 'mirror', 'blink'],
     },
   };
   const titles = {
     summon: '군사 소환', guard: '돌갑옷', quake: '십자 지진', spikes: '가시 솟기', venom: '독 마비',
     pounce: '전갈 도약', breath: '화염 숨결', charge: '화염 돌진', lightning: '벼락',
     frost: '빙결 파동', heal: '재생', blink: '공허 순간이동', rifts: '공허 균열',
+    shockwave: '거석 충격파', cage: '가시 감옥', eruption: '용암 분출', overload: '서리 벼락',
+    eclipse: '일식 도약', pull: '자기장 흡인', reverse: '극성 반전', gust: '돌풍',
+    rebirth: '불사조 부활', mirror: '거울 방패', reflection: '거울 반격',
   };
+  const landingKinds = ['charge', 'blink', 'pounce', 'eclipse'];
+  const shiftKinds = ['shockwave', 'pull', 'reverse', 'gust'];
+  const pawns = { w: [-1, 0], b: [1, 0], r: [0, 1], u: [0, -1] };
   const isPlayer = unit => unit && unit.side !== 'boss';
   const distance = (game, from, to) => Math.abs(Math.floor(from / game.size) - Math.floor(to / game.size))
     + Math.abs(from % game.size - to % game.size);
   const neighbors = (game, from, directions = adjacent) => directions
     .map(([dy, dx]) => game.offset(from, dy, dx)).filter(index => index !== -1);
 
+  function fighter(id, index, maxHp) {
+    return { id, index, maxHp, hp: maxHp, shield: 0, mirror: false, phase: 1, phaseStart: 0, intent: null };
+  }
+
   function start(game, id) {
-    const index = game.cell(game.size / 2, game.size / 2 - 1);
-    const maxHp = game.sides.length * profiles[id].hp;
-    return { id, index, maxHp, hp: maxHp, shield: 0, ply: 0, intent: null, danger: new Set(), spikes: new Map(), frozen: new Map() };
+    const center = game.cell(game.size / 2, game.size / 2 - 1);
+    const terrain = { ply: 0, danger: new Set(), spikes: new Map(), frozen: new Map() };
+    if (id !== 'all') return { ...fighter(id, center, game.sides.length * profiles[id].hp), ...terrain };
+
+    const homes = neighbors(game, center);
+    const units = Object.entries(profiles).map(([key, profile], index) =>
+      fighter(key, homes[index], Math.ceil(profile.hp * (.44 + .15 * game.sides.length)))
+    );
+    const maxHp = units.reduce((total, unit) => total + unit.maxHp, 0);
+    return { id, units, maxHp, hp: maxHp, cursor: 0, intents: [], ...terrain };
+  }
+
+  function at(state, index) {
+    if (!state) return null;
+    if (!state.units) return state.hp && state.index === index ? state : null;
+    return state.units.find(unit => unit.hp > 0 && unit.index === index);
+  }
+
+  function damageBoss(state, index, amount, from, roundLength) {
+    const unit = at(state, index);
+    const shield = Math.min(unit.shield, amount);
+    const inflicted = Math.min(unit.hp, amount - shield);
+    const fighter = { ...unit, hp: unit.hp - inflicted, shield: unit.shield - shield };
+    const result = state.units
+      ? { ...state, hp: state.hp - inflicted, units: state.units.map(other => other.id === unit.id ? fighter : other) }
+      : fighter;
+    if (unit.mirror && shield) {
+      result.frozen = new Map(state.frozen).set(from, state.ply + roundLength + 2);
+    }
+    return { state: result, shield, inflicted, defeated: fighter.hp === 0 ? unit.id : null };
+  }
+
+  function enterPhase(unit, cycle) {
+    if (unit.hp > 0 && unit.phase === 1 && unit.hp * 2 <= unit.maxHp) return { ...unit, phase: 2, phaseStart: cycle };
+    return unit;
   }
 
   function rays(game, index, directions, range) {
@@ -65,7 +118,7 @@ const ChessBosses = (() => {
         const to = game.offset(boss.index, dy * step, dx * step);
         if (to === -1 || !central(to)) continue;
         const path = kind === 'charge' ? rays(game, boss.index, [[dy, dx]], step)
-          : [to, ...(kind === 'blink' && enraged ? neighbors(game, to, diagonal) : [])];
+          : [to, ...(kind === ['blink', 'eclipse'].includes(kind) && enraged ? neighbors(game, to, diagonal) : [])];
         if (kind === 'charge' && path.some(index => boss.spikes.has(index))) continue;
         const score = path.reduce((score, index) => score + (isPlayer(board[index]) ? 2 : 0), step / 3)
           + pressure(to) * .28;
@@ -79,30 +132,34 @@ const ChessBosses = (() => {
       : { cells: neighbors(game, boss.index, straight) };
   }
 
-  function plan(game, boss, board) {
+  function plan(game, boss, board, cycle = Math.floor(boss.ply / (game.sides.length * 2))) {
     const profile = profiles[boss.id];
-    const enraged = boss.id !== 'golem' && boss.hp * 2 <= boss.maxHp;
-    const skills = (enraged && profile.rageSkills) || profile.skills;
-    const cycle = Math.floor(boss.ply / (game.sides.length * 2));
-    const kind = skills[cycle % skills.length];
+    const enraged = boss.phase === 2;
+    const skills = enraged ? profile.phaseTwo : profile.skills;
+    const kind = skills[(cycle - boss.phaseStart) % skills.length];
     let cells = [];
     let to;
     if (kind === 'summon') {
       cells = neighbors(game, boss.index).filter(index => !board[index] && !boss.spikes.has(index));
-    } else if (kind === 'quake' || kind === 'breath' || kind === 'spikes' || kind === 'rifts' || kind === 'venom') {
-      const directions = kind === 'spikes' ? diagonal : kind === 'rifts' || kind === 'venom' ? adjacent : straight;
+    } else if (['quake', 'breath', 'spikes', 'rifts', 'venom', 'cage', 'eruption'].includes(kind)) {
+      const directions = ['spikes', 'cage'].includes(kind) ? diagonal
+        : ['rifts', 'venom'].includes(kind) ? adjacent : straight;
       const range = kind === 'quake' ? 1 : kind === 'venom' ? 1 + Number(enraged) : 2 + Number(enraged);
       cells = rays(game, boss.index, directions, range);
-    } else if (kind === 'lightning' || kind === 'frost') {
+    } else if (['lightning', 'frost', 'overload'].includes(kind)) {
       const targets = board.flatMap((unit, index) => isPlayer(unit) && unit.kind !== 'k' ? [index] : []);
       const ranks = target => ({ q: 4, r: 3, b: 2, n: 2, p: 1 })[board[target].kind];
       targets.sort((a, b) => ranks(b) - ranks(a) || distance(game, boss.index, a) - distance(game, boss.index, b) || a - b);
-      cells = targets.slice(0, (kind === 'lightning' ? 3 : 5) + (enraged ? 2 : 0));
-    } else if (kind === 'charge' || kind === 'blink' || kind === 'pounce') {
+      cells = targets.slice(0, (kind === 'frost' ? 5 : 3) + (enraged ? 2 : 0));
+    } else if (landingKinds.includes(kind)) {
       ({ cells, to } = landingPlan(game, boss, board, 2 + Number(enraged), kind, enraged));
+    } else if (shiftKinds.includes(kind)) {
+      cells = rays(game, boss.index, adjacent, kind === 'reverse' ? 3 : 2);
+    } else if (kind === 'rebirth') {
+      cells = neighbors(game, boss.index, straight);
     }
-    const lethal = !['summon', 'guard', 'heal', 'frost', 'venom'].includes(kind);
-    return { kind, label: (enraged ? '폭주 · ' : '') + titles[kind], enraged, cells, to, lethal };
+    const lethal = ['quake', 'breath', 'spikes', 'rifts', 'lightning', 'overload', 'eruption', ...landingKinds].includes(kind);
+    return { kind, label: (enraged ? '2페이즈 · ' : '') + titles[kind], enraged, cells, to, lethal };
   }
 
   function struck(board, index, lostKings) {
@@ -116,9 +173,10 @@ const ChessBosses = (() => {
     const soldiers = board.flatMap((unit, index) => unit?.kind === 'soldier' ? [index] : []);
     const steps = [];
     for (const from of soldiers) {
-      const reserved = boss.ply % (game.sides.length * 2) === 0 ? boss.intent?.to : undefined;
+      const reserved = boss.ply % (game.sides.length * 2) === 0
+        ? (boss.intents ?? [boss.intent]).map(intent => intent?.to) : [];
       const candidates = neighbors(game, from, straight)
-        .filter(index => index !== reserved && !boss.spikes.has(index) && board[index]?.side !== 'boss');
+        .filter(index => !reserved.includes(index) && !boss.spikes.has(index) && board[index]?.side !== 'boss');
       const target = candidates.find(index => board[index]?.kind === 'k') ?? candidates.find(index => isPlayer(board[index]));
       const foes = board.flatMap((unit, index) => isPlayer(unit) ? [index] : []);
       if (!foes.length) break;
@@ -134,9 +192,30 @@ const ChessBosses = (() => {
     return steps;
   }
 
+  function shiftPieces(game, boss, board, cells, toward) {
+    const steps = [];
+    const sign = toward ? -1 : 1;
+    const ordered = [...cells].sort((a, b) => sign * (distance(game, boss.index, b) - distance(game, boss.index, a)));
+    for (const from of ordered) {
+      const unit = board[from];
+      if (!isPlayer(unit)) continue;
+      const dy = Math.sign(Math.floor(from / game.size) - Math.floor(boss.index / game.size)) * sign;
+      const dx = Math.sign(from % game.size - boss.index % game.size) * sign;
+      const to = game.offset(from, dy, dx);
+      if (to === -1 || board[to] || boss.spikes.has(to)) continue;
+      const kind = unit.kind === 'p' && game.offset(to, ...pawns[unit.side]) === -1 ? 'q' : unit.kind;
+      board[to] = { kind, side: unit.side };
+      board[from] = null;
+      const frozen = boss.frozen.get(from);
+      if (boss.frozen.delete(from)) boss.frozen.set(to, frozen);
+      steps.push({ from, to });
+    }
+    return steps;
+  }
+
   function resolve(game, boss, intent, board, lostKings) {
     const { kind, cells, to, enraged, lethal } = intent;
-    const event = { title: intent.label, kind };
+    const event = { title: intent.label, kind, bossId: boss.id };
     if (lethal) {
       event.strike = new Set(cells);
       for (const index of cells) struck(board, index, lostKings);
@@ -147,26 +226,31 @@ const ChessBosses = (() => {
       event.spawned = cells.filter(index => !board[index] && !boss.spikes.has(index)).slice(0, Math.max(0, Math.min(amount, 5 - existing)));
       for (const index of event.spawned) board[index] = { kind: 'soldier', side: 'boss' };
     }
-    if (kind === 'guard') {
-      boss.shield = 6 + game.sides.length * 3;
+    if (['guard', 'mirror', 'reflection', 'rebirth'].includes(kind)) {
+      boss.shield = 6 + game.sides.length * (kind === 'reflection' ? 5 : 3);
+      boss.mirror = kind === 'mirror' || kind === 'reflection';
       event.shield = boss.shield;
     }
-    if (kind === 'heal') {
-      const heal = Math.min(boss.maxHp - boss.hp, game.sides.length * (enraged ? 4 : 3));
+    if (kind === 'heal' || kind === 'rebirth') {
+      const heal = Math.min(boss.maxHp - boss.hp, game.sides.length * (kind === 'rebirth' ? 5 : enraged ? 4 : 3));
       boss.hp += heal;
       event.healed = heal;
     }
-    if (kind === 'venom' || kind === 'frost') {
+    if (['venom', 'frost', 'overload'].includes(kind)) {
       const expiry = boss.ply + game.sides.length + 1;
-      event.frozen = cells.filter(index => isPlayer(board[index]) && board[index].kind !== 'k');
+      const targets = kind === 'overload' ? new Set(cells.flatMap(index => neighbors(game, index, straight))) : cells;
+      event.frozen = [...targets].filter(index => isPlayer(board[index]) && board[index].kind !== 'k');
       for (const index of event.frozen) boss.frozen.set(index, expiry);
     }
-    if (kind === 'spikes' || kind === 'rifts') {
+    if (['spikes', 'rifts', 'cage', 'eruption'].includes(kind)) {
       const expiry = boss.ply + game.sides.length * 2;
       event.spikes = cells.filter(index => !board[index]);
       for (const index of event.spikes) boss.spikes.set(index, expiry);
     }
-    if (to !== undefined && !board[to]) {
+    if (shiftKinds.includes(kind) || kind === 'rebirth') {
+      event.displaced = shiftPieces(game, boss, board, cells, kind === 'pull');
+    }
+    if (to !== undefined && !board[to] && !boss.spikes.has(to)) {
       board[to] = board[boss.index];
       board[boss.index] = null;
       event.movement = { from: boss.index, to };
@@ -177,14 +261,16 @@ const ChessBosses = (() => {
 
   function advance(game, previous, board) {
     const ply = previous.ply + 1;
-    const boss = {
+    let boss = {
       ...previous, ply,
       spikes: new Map([...previous.spikes].filter(([, expires]) => expires > ply)),
       frozen: new Map([...previous.frozen].filter(([index, expires]) => expires > ply && isPlayer(board[index]))),
     };
+    if (boss.units) return advanceAll(game, boss, board);
     const lostKings = new Set();
     let event;
     const interval = game.sides.length;
+    boss = enterPhase(boss, Math.floor((ply + interval - 1) / (interval * 2)));
     if (!boss.hp) {
       boss.intent = null;
       boss.danger = new Set();
@@ -204,7 +290,52 @@ const ChessBosses = (() => {
     return { boss, event, lostKings };
   }
 
-  return { profiles, damage, start, plan, advance };
+  function advanceAll(game, state, board) {
+    const lostKings = new Set();
+    const round = game.sides.length;
+    const charge = state.ply % (round * 2);
+    state.units = state.units.map(unit => enterPhase(unit, unit.casts ?? 0));
+    state.intents = state.intents.filter(intent => state.units.some(unit => unit.id === intent.id && unit.hp));
+    let event;
+    if (state.hp > 0 && state.ply % round === 0) {
+      const soldiers = patrol(game, state, board, lostKings);
+      if (charge === 0) {
+        const actions = [];
+        state.units = state.units.map(unit => {
+          const intent = state.intents.find(pending => pending.id === unit.id);
+          if (!intent) return unit;
+          const fighter = { ...unit, ply: state.ply, spikes: state.spikes, frozen: state.frozen };
+          actions.push(resolve(game, fighter, intent, board, lostKings));
+          const { ply, spikes, frozen, ...updated } = fighter;
+          return updated;
+        });
+        if (actions.length) event = { actions, strike: new Set(actions.flatMap(action => [...(action.strike ?? [])])) };
+        state.intents = [];
+      } else {
+        const selected = new Set();
+        for (let i = 0; i < state.units.length && selected.size < 2; i++) {
+          const index = state.cursor;
+          state.cursor = (state.cursor + 1) % state.units.length;
+          if (state.units[index].hp) selected.add(index);
+        }
+        state.intents = [];
+        state.units = state.units.map((unit, index) => {
+          if (!selected.has(index)) return unit;
+          const casts = unit.casts ?? 0;
+          const intent = plan(game, { ...unit, ply: state.ply, spikes: state.spikes }, board, casts);
+          state.intents.push({ ...intent, id: unit.id });
+          return { ...unit, casts: casts + 1 };
+        });
+      }
+      if (soldiers.length) event = { ...event, soldiers };
+    }
+    state.hp = state.units.reduce((total, unit) => total + unit.hp, 0);
+    state.danger = new Set(state.intents.flatMap(intent => intent.lethal ? intent.cells : []));
+    for (const index of state.frozen.keys()) if (!isPlayer(board[index])) state.frozen.delete(index);
+    return { boss: state, event, lostKings };
+  }
+
+  return { profiles, damage, titles, start, at, damageBoss, plan, advance };
 })();
 
 if (typeof module !== 'undefined') module.exports = ChessBosses;
