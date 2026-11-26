@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessBosses = (otter => {
+const ChessBosses = ((otter, machine) => {
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   const diagonal = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
   const adjacent = [...straight, ...diagonal];
@@ -39,6 +39,7 @@ const ChessBosses = (otter => {
       phaseTwo: ['reflection', 'cage', 'mirror', 'blink'],
     },
     otter: otter.profile,
+    machine: machine.profile,
   };
   const titles = {
     summon: '군사 소환', guard: '돌갑옷', quake: '십자 지진', spikes: '가시 솟기', venom: '독 마비',
@@ -47,6 +48,7 @@ const ChessBosses = (otter => {
     shockwave: '거석 충격파', cage: '가시 감옥', eruption: '용암 분출', overload: '서리 벼락',
     eclipse: '일식 도약', pull: '자기장 흡인', reverse: '극성 반전', gust: '돌풍',
     rebirth: '불사조 부활', mirror: '거울 방패', reflection: '거울 반격',
+    ...machine.titles,
     ...Object.fromEntries(Object.entries(otter.skills).map(([id, skill]) => [id, skill.title])),
   };
   const landingKinds = ['charge', 'blink', 'pounce', 'eclipse'];
@@ -68,15 +70,17 @@ const ChessBosses = (otter => {
     const terrain = { ply: 0, danger: new Set(), spikes: new Map(), frozen: new Map() };
     const giant = () => fighter(game, 'otter', center, otter.profile.hp);
     if (id === 'otter') return { ...giant(), ...terrain };
+    if (id === 'machine') return { ...fighter(game, id, center, machine.profile.hp), ...terrain, gears: new Set() };
     if (id !== 'all') return { ...fighter(game, id, center, game.sides.length * profiles[id].hp), ...terrain };
 
     const homes = adjacent.map(([dy, dx]) => game.offset(center, dy * 3, dx * 3));
-    const units = Object.entries(profiles).filter(([key]) => key !== 'otter').map(([key, profile], index) =>
+    const units = Object.entries(profiles).filter(([key]) => key !== 'otter' && key !== 'machine').map(([key, profile], index) =>
       fighter(game, key, homes[index], Math.ceil(profile.hp * (.44 + .15 * game.sides.length)))
     );
     units.push(giant());
+    units.push(fighter(game, 'machine', game.offset(center, -4, 0), machine.profile.siegeHp));
     const maxHp = units.reduce((total, unit) => total + unit.maxHp, 0);
-    return { id, units, maxHp, hp: maxHp, cursor: 0, intents: [], ...terrain };
+    return { id, units, maxHp, hp: maxHp, cursor: 0, intents: [], ...terrain, gears: new Set() };
   }
 
   function at(state, index) {
@@ -145,6 +149,7 @@ const ChessBosses = (otter => {
     const enraged = boss.phase === 2;
     const skills = enraged ? profile.phaseTwo : profile.skills;
     const kind = skills[(cycle - boss.phaseStart) % skills.length];
+    if (boss.id === 'machine') return machine.plan(game, boss, board, kind);
     const math = otter.skills[kind];
     if (math) {
       const { cells, to } = otter.selectTargets(game, boss, board, cycle, kind);
@@ -270,6 +275,15 @@ const ChessBosses = (otter => {
       event.glyph = math.glyph;
       event.mathCells = cells;
     }
+    if (intent.gears) {
+      event.gears = intent.gears;
+      for (const index of intent.gears) boss.gears.delete(index);
+    }
+    if (kind === 'reverseGear') {
+      const reversed = [...boss.gears].reverse();
+      boss.gears.clear();
+      for (const index of reversed) boss.gears.add(index);
+    }
     if (lethal) {
       event.strike = new Set(cells);
       for (const index of cells) struck(board, index, lostKings);
@@ -290,8 +304,9 @@ const ChessBosses = (otter => {
       boss.hp += heal;
       event.healed = heal;
     }
-    if (['venom', 'frost', 'overload'].includes(kind) || has('freeze') || has('chill')) {
-      const expiry = boss.ply + game.sides.length + 1;
+    if (['venom', 'frost', 'overload', 'clockStop'].includes(kind) || has('freeze') || has('chill')) {
+      const duration = kind === 'clockStop' && enraged ? game.sides.length * 2 : game.sides.length;
+      const expiry = boss.ply + duration + 1;
       const targets = kind === 'overload' || has('chill') ? new Set([...cells, ...cells.flatMap(index => neighbors(game, index, straight))]) : cells;
       event.frozen = [...targets].filter(index => isPlayer(board[index]) && board[index].kind !== 'k');
       for (const index of event.frozen) boss.frozen.set(index, expiry);
@@ -325,11 +340,13 @@ const ChessBosses = (otter => {
       spikes: new Map([...previous.spikes].filter(([, expires]) => expires > ply)),
       frozen: new Map([...previous.frozen].filter(([index, expires]) => expires > ply && isPlayer(board[index]))),
     };
+    if (previous.gears) boss.gears = new Set(previous.gears);
     if (boss.units) return advanceAll(game, boss, board);
     const lostKings = new Set();
     let event;
     const beat = interval(game, boss);
     boss = enterPhase(boss, Math.floor((ply + beat - 1) / (beat * 2)));
+    const machineMove = boss.hp && boss.id === 'machine' ? machine.travel(game, boss, boss, board) : null;
     if (!boss.hp) {
       boss.intent = null;
       boss.danger = new Set();
@@ -346,6 +363,7 @@ const ChessBosses = (otter => {
       if (soldiers.length) event = { ...event, soldiers };
     }
     for (const index of boss.frozen.keys()) if (!isPlayer(board[index])) boss.frozen.delete(index);
+    if (machineMove) event = { ...event, machineMove };
     return { boss, event, lostKings };
   }
 
@@ -353,7 +371,14 @@ const ChessBosses = (otter => {
     const lostKings = new Set();
     const round = game.sides.length;
     const charge = state.ply % (round * 2);
-    state.units = state.units.map(unit => enterPhase(unit, unit.casts ?? 0));
+    let machineMove;
+    state.units = state.units.map(unit => {
+      const next = enterPhase(unit, unit.casts ?? 0);
+      if (next.id !== 'machine' || !next.hp) return next;
+      const fighter = { ...next };
+      machineMove = machine.travel(game, fighter, state, board);
+      return fighter;
+    });
     state.intents = state.intents.filter(intent => state.units.some(unit => unit.id === intent.id && unit.hp));
     let event;
     if (state.hp > 0 && state.ply % round === 0) {
@@ -363,9 +388,9 @@ const ChessBosses = (otter => {
         state.units = state.units.map(unit => {
           const intent = state.intents.find(pending => pending.id === unit.id);
           if (!intent) return unit;
-          const fighter = { ...unit, ply: state.ply, spikes: state.spikes, frozen: state.frozen };
+          const fighter = { ...unit, ply: state.ply, spikes: state.spikes, frozen: state.frozen, gears: state.gears };
           actions.push(resolve(game, fighter, intent, board, lostKings));
-          const { ply, spikes, frozen, ...updated } = fighter;
+          const { ply, spikes, frozen, gears, ...updated } = fighter;
           return updated;
         });
         if (actions.length) event = { actions, strike: new Set(actions.flatMap(action => [...(action.strike ?? [])])) };
@@ -381,7 +406,7 @@ const ChessBosses = (otter => {
         state.units = state.units.map((unit, index) => {
           if (!selected.has(index)) return unit;
           const casts = unit.casts ?? 0;
-          const intent = plan(game, { ...unit, ply: state.ply, spikes: state.spikes }, board, casts);
+          const intent = plan(game, { ...unit, ply: state.ply, spikes: state.spikes, gears: state.gears }, board, casts);
           state.intents.push({ ...intent, id: unit.id });
           return { ...unit, casts: casts + 1 };
         });
@@ -391,10 +416,14 @@ const ChessBosses = (otter => {
     state.hp = state.units.reduce((total, unit) => total + unit.hp, 0);
     state.danger = new Set(state.intents.flatMap(intent => intent.lethal ? intent.cells : []));
     for (const index of state.frozen.keys()) if (!isPlayer(board[index])) state.frozen.delete(index);
+    if (machineMove) event = { ...event, machineMove };
     return { boss: state, event, lostKings };
   }
 
-  return { profiles, damage, titles, start, at, interval, damageBoss, plan, advance };
-})(typeof module === 'undefined' ? ChessOtter : require('./otter.js'));
+  return { profiles, damage, titles, start, at, interval, gearExit: machine.exitFor, damageBoss, plan, advance };
+})(
+  typeof module === 'undefined' ? ChessOtter : require('./otter.js'),
+  typeof module === 'undefined' ? ChessMachine : require('./machine.js'),
+);
 
 if (typeof module !== 'undefined') module.exports = ChessBosses;

@@ -114,6 +114,7 @@ function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
+  const gearNumbers = new Map([...(boss?.gears ?? [])].map((index, order) => [index, order + 1]));
   const marks = new Map();
   const intents = boss?.intents ?? (boss?.intent ? [boss.intent] : []);
   for (const intent of intents) {
@@ -156,6 +157,8 @@ function renderParty() {
     const soldier = unit?.kind === 'soldier';
     const spike = boss?.spikes.has(index);
     const frozen = boss?.frozen.has(index);
+    const gearNumber = gearNumbers.get(index);
+    const gearExit = gearNumber ? ChessBosses.gearExit(boss, position.board, index, options.has(index) ? selection : -1) : -1;
     const marked = marks.get(index);
     const danger = boss?.danger.has(index);
     const tile = element('button', 'square');
@@ -175,6 +178,9 @@ function renderParty() {
     tile.classList.toggle('boss-marked', Boolean(marked));
     tile.classList.toggle('boss-struck', strikes.has(index));
     tile.classList.toggle('boss-frozen', Boolean(frozen));
+    tile.classList.toggle('boss-gear-tile', Boolean(gearNumber));
+    tile.classList.toggle('boss-warp-entry', last?.gearWarp?.from === index);
+    tile.classList.toggle('boss-warp-exit', last?.gearWarp?.to === index);
     if (marked) tile.dataset.bossSkill = marked.kind;
     if (strikes.has(index)) tile.dataset.bossStrike = strikes.get(index);
     tile.setAttribute('aria-label', [
@@ -183,6 +189,7 @@ function renderParty() {
         : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
       spike && '가시 장벽으로 이동 불가',
       frozen && '움직일 수 없는 기물',
+      gearNumber && '기어 ' + gearNumber + (gearExit !== -1 ? ' · ' + game.name(gearExit) + '로 순간이동' : ' · 연결 대기'),
       marked && marked.label + ' 예고',
       options.has(index) && (bossHere ? '보스 공격 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
@@ -198,6 +205,14 @@ function renderParty() {
       guard.setAttribute('aria-hidden', 'true');
       tile.append(guard);
     } else if (unit && !bossHere) tile.append(pieceNode(unit.kind, unit.side));
+    if (gearNumber) {
+      const gear = element('span', 'boss-gear', '⚙');
+      gear.setAttribute('aria-hidden', 'true');
+      gear.dataset.order = gearNumber;
+      tile.dataset.gear = gearNumber;
+      if (gearExit !== -1) tile.dataset.gearExit = game.name(gearExit);
+      tile.append(gear);
+    }
     if (marked?.glyph) {
       const glyph = element('span', 'otter-warning', marked.glyph);
       glyph.setAttribute('aria-hidden', 'true');
@@ -245,8 +260,10 @@ function renderParty() {
     if (boss.units) renderSiegePanel(boss, active);
     else renderBossPanel(boss, active);
     updateText('mode-notice', boss.units
-      ? '아홉 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 공격해요.'
-      : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
+      ? boss.units.length + '마리의 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 특수 기술을 써요.'
+      : boss.id === 'machine'
+        ? '기계괴수는 한 수마다 움직여 기어를 남겨요. 기어를 밟으면 연결된 빈 기어로 이동해요.'
+        : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
   } else {
     updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
   }
@@ -256,7 +273,8 @@ function renderParty() {
   list.replaceChildren(...history.map((move, index) => {
     const row = element('li');
     const events = describeBossAction(move.bossAction);
-    const detail = move.san + (events ? ' · ' + events : '')
+    const warp = move.gearWarp && '기어 이동 ' + game.name(move.gearWarp.from) + ' → ' + game.name(move.gearWarp.to);
+    const detail = [move.san, warp, events].filter(Boolean).join(' · ')
       + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
     row.append(element('span', '', String(index + 1)), element('span', '', partyLabel(move.before.turn)),
       element('span', index === history.length - 1 ? 'recent' : '', detail));
@@ -278,6 +296,7 @@ function describeBossAction(action) {
     action.frozen?.length && '기물 ' + action.frozen.length + '기 정지',
     action.healed && 'HP +' + action.healed,
     action.shield && '방어막 ' + action.shield,
+    action.gears?.length && '기어 ' + action.gears.length + '개 폭발',
     action.displaced?.length && '기물 ' + action.displaced.length + '기 이동',
     action.movement && '→ ' + game.name(action.movement.to),
   ].filter(Boolean).join(' · ');
@@ -296,7 +315,9 @@ function renderBossPanel(boss, active) {
   updateText('boss-phase', boss.phase + '페이즈');
   updateText('boss-description', boss.id === 'otter'
     ? '5×5 몸체 · 어느 몸체 칸을 공격해도 같은 체력이 줄어요. 250 HP 이하에서 2페이즈가 열려요.'
-    : skills.join(' · '));
+    : boss.id === 'machine'
+      ? skills.join(' · ') + ' · 남은 기어 ' + boss.gears.size + '개'
+      : skills.join(' · '));
   const selected = game.position.board[selection];
   const attack = selected && ChessMultiplayer.bossDamage[selected.kind];
   const cycle = ChessBosses.interval(game, boss) * 2;
@@ -1039,12 +1060,14 @@ function play(from, to, promotion, duelWinner) {
 function animateBossAction(action) {
   if (!action) return;
   for (const attack of action.actions ?? []) animateBossAction(attack);
-  if (action.movement) {
-    const { from, to } = action.movement;
+  const motion = action.movement ?? action.machineMove;
+  if (motion) {
+    const { from, to } = motion;
     animatePiece(squareAt(to)?.querySelector('.boss-art'), [
       { transform: moveTransform(from, to) + ' scale(.85)', opacity: ['blink', 'eclipse'].includes(action.kind) ? .25 : 1 },
       { transform: 'none', opacity: 1 },
-    ], { duration: 390, easing: 'cubic-bezier(.18,.76,.29,1)' });
+    ], { duration: action.machineMove ? 260 : 390, easing: 'cubic-bezier(.18,.76,.29,1)' });
+    if (action.machineMove) animateBurst(from, '.boss-gear');
   }
   for (const { from, to } of action.soldiers ?? []) {
     animatePiece(squareAt(to)?.querySelector('.boss-soldier'), [
@@ -1070,7 +1093,7 @@ function animateBossAction(action) {
 function finishMove(move) {
   if (!move) return;
   const hitBoss = move.bossDamage !== undefined && !move.bossDefeated;
-  focusedSquare = move.portal?.to ?? (move.hit || move.power || hitBoss ? move.from : move.to);
+  focusedSquare = move.gearWarp?.to ?? move.portal?.to ?? (move.hit || move.power || hitBoss ? move.from : move.to);
   const fall = move.falls?.find(event => event.from === move.from);
   if (fall) focusedSquare = fall.hole;
   selection = null;
@@ -1082,7 +1105,15 @@ function finishMove(move) {
         const id = move.before.board[move.to].id;
         const position = game.position.boss;
         const unit = position.units?.find(boss => boss.id === id) ?? position;
-        animateBurst(unit.index, '.boss-art');
+        if (!move.bossAction?.machineMove || id !== 'machine') animateBurst(unit.index, '.boss-art');
+      } else if (move.gearWarp) {
+        const { from, to } = move.gearWarp;
+        animatePiece(squareAt(to)?.querySelector('.piece'), [
+          { transform: moveTransform(move.from, to), opacity: 1 },
+          { transform: moveTransform(from, to), opacity: .2, offset: .48 },
+          { transform: 'none', opacity: .2, offset: .55 },
+          { transform: 'none', opacity: 1 },
+        ], { duration: 420 });
       } else if (squareAt(move.to)?.querySelector('.piece')) slidePiece(move.from, move.to);
       animateBossAction(move.bossAction);
     }
@@ -1229,7 +1260,7 @@ undo.addEventListener('click', () => {
   usingPower = false;
   render(true);
   if (isParty()) {
-    if (!paired && !reducedMotion.matches && move.bossDamage === undefined && !move.bossAction?.movement) slidePiece(move.to, move.from);
+    if (!paired && !reducedMotion.matches && move.bossDamage === undefined && !move.gearWarp && !move.bossAction?.movement) slidePiece(move.to, move.from);
   } else if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
   scheduleComputer();

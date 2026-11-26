@@ -941,3 +941,40 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 #otter-skill-list ol { padding-inline-start: 1.4em; margin: 0; }
 #otter-skill-list li { margin-block: 4px; font-size: .75rem; }
 #otter-skill-list li span { display: block; color: #d4c2df; }
+
+.boss-art[data-boss="machine"] { background: url('assets/mechanical-beast.png') center / contain no-repeat; }
+.boss-gear {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 80%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: #e7fbfd;
+  background: radial-gradient(circle, #266279a8, #284e655e 52%, transparent 70%);
+  text-shadow: 0 0 3px #10394d, 0 1px 3px #10394d;
+  font: 700 calc(62cqw / var(--columns))/1 system-ui, sans-serif;
+  pointer-events: none;
+}
+.boss-gear::after {
+  content: attr(data-order);
+  position: absolute;
+  right: -3%;
+  bottom: -5%;
+  color: #fff6cd;
+  font-size: clamp(.45rem, 1.55cqw, .63rem);
+}
+.boss-gear-tile > .piece, .boss-gear-tile > .boss-soldier { z-index: 2; }
+.boss-warp-entry, .boss-warp-exit { box-shadow: inset 0 0 0 2px #4aaac5; }
+.boss-warp-exit { box-shadow: inset 0 0 0 3px #84e6f1; }
+.square.boss-marked[data-boss-skill="clockStop"] {
+  background-image: repeating-linear-gradient(45deg, #257bb890 0 3px, transparent 3px 7px);
+  box-shadow: inset 0 0 0 2px #77c5ed;
+}
+.square.boss-marked:is([data-boss-skill="gearBlast"], [data-boss-skill="chainBlast"]) .boss-gear {
+  color: #fff1ad;
+  background: radial-gradient(circle, #ab4a28ad, #7c1b3c82 52%, transparent 70%);
+}
+.square.boss-struck:is([data-boss-strike="gearBlast"], [data-boss-strike="chainBlast"]) { animation-name: gear-blast; }
+@keyframes gear-blast { from { background-color: #f17b35; box-shadow: inset 0 0 15px 4px #fff2ab; } }

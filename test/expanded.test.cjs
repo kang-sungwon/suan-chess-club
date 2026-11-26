@@ -311,10 +311,10 @@ test('the hydra freezes a chosen piece for one cycle and later heals its wounds'
   assert.equal(game.position.boss.hp, hp + 6);
 });
 
-test('nine bosses have distinct phase-two openings and healing cannot revert an unlocked phase', () => {
+test('each boss has a distinct phase-two openings and healing cannot revert an unlocked phase', () => {
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const rules = require('../dist/bosses');
-  assert.equal(Object.keys(bosses).length, 9);
+  assert.equal(Object.keys(bosses).length, 10);
   for (const [id, profile] of Object.entries(bosses)) {
     const game = new MultiChess(2, { boss: id });
     const { boss, board } = game.position;
@@ -333,7 +333,7 @@ test('all-boss mode fields every boss, warns multiple attacks and requires all b
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const game = new MultiChess(2, { boss: 'all' });
   assert.equal(game.position.boss.units.length, Object.keys(bosses).length);
-  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 33);
+  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 34);
   const step = () => {
     const move = game.moves().find(option => game.position.board[option.to]?.kind !== 'boss');
     return game.play(move.from, move.to, move.promotion);
@@ -357,7 +357,7 @@ test('all-boss mode fields every boss, warns multiple attacks and requires all b
   const hit = game.play(open, target.index);
   assert.equal(hit.bossDefeated, target.id);
   assert.equal(game.status().type, 'active');
-  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, 8);
+  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, Object.keys(bosses).length - 1);
   assert.ok(game.undo());
   assert.equal(game.position.board[target.index].kind, 'boss');
 });
@@ -477,4 +477,92 @@ test('each of the thirty Rift Otter abilities resolves and coordinate shifting m
       }
     }
   }
+});
+
+test('the Mechanical Beast moves every ply and leaves a usable gear trail that undo restores', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'machine' });
+  const old = game.position;
+  const boss = old.boss;
+  assert.equal(boss.hp, 300);
+  const first = game.moves()[0];
+  const record = game.play(first.from, first.to, first.promotion);
+  assert.notEqual(game.position.boss.index, boss.index);
+  assert.ok(game.position.boss.gears.has(boss.index));
+  assert.equal(game.position.board[boss.index], null);
+  assert.deepEqual(record.bossAction.machineMove, { from: boss.index, to: game.position.boss.index });
+  assert.ok(game.undo());
+  assert.equal(game.position, old);
+  assert.equal(game.position.boss.gears.size, 0);
+});
+
+test('a chess piece entering a gear warps only once to a different unoccupied gear', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'machine' });
+  const { boss, board } = game.position;
+  const from = game.cell(5, 1);
+  const entry = game.cell(4, 1);
+  const blocked = game.cell(4, 5);
+  const exit = game.cell(3, 6);
+  board[from] = { side: 'w', kind: 'r' };
+  board[blocked] = { side: 'b', kind: 'p' };
+  boss.gears = new Set([entry, blocked, exit]);
+  const result = game.play(from, entry);
+  assert.deepEqual(result.gearWarp, { from: entry, to: exit });
+  assert.equal(game.position.board[entry], null);
+  assert.equal(game.position.board[blocked].kind, 'p');
+  assert.equal(game.position.board[exit].kind, 'r');
+});
+
+test('gear explosion consumes marked gears and the announced clock stop freezes pieces', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'machine' });
+  const { boss, board } = game.position;
+  const gear = game.cell(5, 2);
+  const victim = game.cell(5, 1);
+  board[victim] = { side: 'w', kind: 'n' };
+  const blast = { ...boss, ply: 3, gears: new Set([gear]) };
+  blast.intent = rules.plan(game, blast, board, 0);
+  assert.ok(blast.intent.cells.includes(victim));
+  const explosion = rules.advance(game, blast, board);
+  assert.ok(explosion.event.strike.has(victim));
+  assert.equal(board[victim], null);
+  assert.ok(!explosion.boss.gears.has(gear));
+
+  const stop = { ...explosion.boss, ply: 7 };
+  stop.intent = rules.plan(game, stop, board, 1);
+  assert.equal(stop.intent.kind, 'clockStop');
+  const frozen = rules.advance(game, stop, board);
+  assert.ok(frozen.event.frozen.length);
+  const index = frozen.event.frozen[0];
+  const side = board[index].side;
+  assert.deepEqual(game.moves(index, { board, turn: side, boss: frozen.boss }), []);
+});
+
+test('a Mechanical Beast in all-boss mode moves and drops its gear before the other bosses act', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(4, { boss: 'all' });
+  const before = game.position.boss;
+  const machine = before.units.find(unit => unit.id === 'machine');
+  const move = game.moves()[0];
+  const event = game.play(move.from, move.to, move.promotion).bossAction;
+  assert.equal(event.machineMove.from, machine.index);
+  assert.equal(game.position.board[event.machineMove.to].id, 'machine');
+  assert.ok(game.position.boss.gears.has(machine.index));
+  assert.equal(before.gears.size, 0);
+});
+
+test('phase-two gear reversal changes the exit order', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'machine' });
+  const { boss, board } = game.position;
+  const gears = [game.cell(3, 1), game.cell(4, 1), game.cell(5, 1)];
+  const previous = { ...boss, phase: 2, ply: 11, gears: new Set(gears) };
+  previous.intent = rules.plan(game, previous, board, 2);
+  assert.equal(previous.intent.kind, 'reverseGear');
+  const result = rules.advance(game, previous, board);
+  assert.deepEqual([...result.boss.gears].filter(index => gears.includes(index)), [...gears].reverse());
+  assert.equal(rules.gearExit(result.boss, board, gears[1]), gears[0]);
 });
