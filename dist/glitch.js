@@ -18,6 +18,8 @@ const ChessGlitch = (() => {
     demonSummon: '그림자 군단',
     demonSeal: '이동 봉인',
     demonRift: '균열 포효',
+    demonScp: 'SCP 미니언 소환',
+    demonShift: '차원 전환',
   };
   const directions = [[-1, 0], [0, 1], [1, 0], [0, -1], [-1, -1], [-1, 1], [1, 1], [1, -1]];
   const isPlayer = unit => unit && unit.side !== 'boss';
@@ -135,8 +137,8 @@ const ChessGlitch = (() => {
 
   function finalPlan(game, demon, board, cycle) {
     const enraged = demon.phase === 2;
-    const skills = enraged ? ['demonCross', 'demonRift', 'demonPull', 'demonSeal', 'demonSummon', 'demonGuard']
-      : ['demonLaser', 'demonPull', 'demonGuard', 'demonSummon', 'demonSeal'];
+    const skills = enraged ? ['demonCross', 'demonScp', 'demonShift', 'demonRift', 'demonPull', 'demonSeal', 'demonSummon', 'demonGuard']
+      : ['demonLaser', 'demonScp', 'demonShift', 'demonPull', 'demonGuard', 'demonSummon', 'demonSeal'];
     const kind = skills[(cycle - demon.phaseStart) % skills.length];
     let cells = [];
     if (kind === 'demonLaser' || kind === 'demonCross') {
@@ -144,16 +146,16 @@ const ChessGlitch = (() => {
       const choice = laserScore(board, lines[0]) === laserScore(board, lines[1])
         ? cycle % lines.length : Number(laserScore(board, lines[1]) > laserScore(board, lines[0]));
       cells = kind === 'demonCross' ? lines.flat() : lines[choice];
-    } else if (kind !== 'demonGuard') {
+    } else if (kind !== 'demonGuard' && kind !== 'demonShift') {
       const ring = board.flatMap((unit, index) => {
         const gap = radius(game, demon.index, index);
         if (gap < 3 || gap > (enraged ? 6 : 5) || game.cell(Math.floor(index / game.size), index % game.size) === -1 ||
           unit?.side === 'boss' || unit?.kind === 'k') return [];
         return [{ index, gap }];
       });
-      ring.sort((a, b) => (kind === 'demonSummon' ? Number(Boolean(board[a.index])) - Number(Boolean(board[b.index]))
+      ring.sort((a, b) => (['demonSummon', 'demonScp'].includes(kind) ? Number(Boolean(board[a.index])) - Number(Boolean(board[b.index]))
         : Number(Boolean(board[b.index])) - Number(Boolean(board[a.index]))) || a.gap - b.gap || a.index - b.index);
-      cells = ring.slice(0, ({ demonPull: 6, demonSummon: 8, demonSeal: 7, demonRift: 10 })[kind]).map(entry => entry.index);
+      cells = ring.slice(0, ({ demonPull: 6, demonSummon: 8, demonScp: 12, demonSeal: 7, demonRift: 10 })[kind]).map(entry => entry.index);
     }
     return {
       kind, label: titles[kind], cells, enraged, origin: demon.index,

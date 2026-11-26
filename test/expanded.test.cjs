@@ -691,6 +691,7 @@ test('the last Devil Hand releases a persistent final Dark Demon and defeating i
   board[from] = { side: 'w', kind: 'q' };
   const hit = game.play(from, last.cells[0]);
   assert.equal(hit.bossAction.demonAwakened, true);
+  assert.equal(hit.bossAction.realmEffect.shifted, 'fog');
   const demon = game.position.boss.units.find(unit => unit.key === 'final-demon');
   assert.equal(demon.hp, 200);
   assert.equal(demon.cells.length, 25);
@@ -770,10 +771,86 @@ test('final demon skills add a shield and minions beyond its laser', () => {
     const intent = rules.plan(game, fighter, board, cycle);
     return rules.advance(game, { ...state, ply: 5, intents: [{ ...intent, key: demon.key }] }, board);
   };
-  const guarded = cast(awakened, 2);
+  const guarded = cast(awakened, 4);
   assert.equal(guarded.event.actions[0].kind, 'demonGuard');
   assert.equal(guarded.boss.units.find(unit => unit.key === demon.key).shield, 16);
-  const summoned = cast(guarded.boss, 3);
+  const summoned = cast(guarded.boss, 5);
   assert.equal(summoned.event.actions[0].kind, 'demonSummon');
   assert.ok(summoned.event.actions[0].spawned.length);
+});
+
+test('Dark Demon board transformations cycle through every selectable game mode', () => {
+  const Dimensions = require('../dist/dimensions');
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const board = game.position.board;
+  let state = game.position.boss;
+  const visited = new Set();
+  for (let i = 0; i < Dimensions.ids.length; i++) {
+    state = { ...state, realm: Dimensions.next(game, state, board, state.ply) };
+    visited.add(state.realm.id);
+  }
+  assert.deepEqual([...visited].sort(), ['classic', 'fog', 'walls', 'mines', 'billiards', 'killer', 'spiders', 'portals',
+    'reinforcements', 'pvp', 'crafting', 'holes', 'scp', 'chaos', 'boss', 'siege'].sort());
+  assert.equal(Dimensions.next(game, state, board, state.ply).id, Dimensions.ids[0]);
+});
+
+test('SCP minions use distinct powers and can be captured by chess pieces', () => {
+  const Dimensions = require('../dist/dimensions');
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const board = game.position.board;
+  const boss = game.position.boss;
+  const a = game.cell(11, 10), b = game.cell(11, 15), piece = game.cell(10, 15), from = game.cell(10, 10);
+  Dimensions.summon(boss, board, [a, b]);
+  assert.deepEqual([board[a].scp, board[b].scp], ['096', '173']);
+  board[piece] = { side: 'b', kind: 'n' };
+  Dimensions.minions(game, boss, board);
+  assert.ok(boss.frozen.has(piece));
+  board[from] = { side: 'w', kind: 'r' };
+  assert.equal(game.play(from, a).captured.kind, 'scp-minion');
+  assert.equal(game.position.board[a].kind, 'r');
+});
+
+test('transformed PvP resolves a duel and transformed crafting fuses allied pieces', () => {
+  const Dimensions = require('../dist/dimensions');
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const from = game.cell(9, 9), target = game.cell(9, 10);
+  board[from] = { side: 'w', kind: 'r' };
+  board[target] = { side: 'boss', kind: 'soldier' };
+  let i = Dimensions.ids.indexOf('pvp');
+  boss.realm = Dimensions.next(game, { ...boss, realm: { order: i - 1 } }, board, 1);
+  assert.equal(game.requiresDuel(from, target), true);
+  assert.equal(game.play(from, target), null);
+  assert.equal(game.play(from, target, undefined, 'attacker').realmDuel, 'attacker');
+  game.undo();
+
+  i = Dimensions.ids.indexOf('crafting');
+  boss.realm = Dimensions.next(game, { ...boss, realm: { order: i - 1 } }, board, 1);
+  board[target] = { side: 'w', kind: 'n' };
+  assert.equal(game.fusion(from, target).id, 'rn');
+  assert.ok(game.play(from, target));
+  assert.equal(game.position.board[target].recipe.id, 'rn');
+});
+
+test('dimensional portals move pieces and holes intercept a sliding piece', () => {
+  const Dimensions = require('../dist/dimensions');
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const from = game.cell(9, 9), entry = game.cell(9, 10), exit = game.cell(9, 14);
+  board[from] = { side: 'w', kind: 'r' };
+  let i = Dimensions.ids.indexOf('portals');
+  boss.realm = { ...Dimensions.next(game, { ...boss, realm: { order: i - 1 } }, board, 1), portals: [entry, exit] };
+  const traversed = game.play(from, entry);
+  assert.deepEqual(traversed.realmMove.portal, { from: entry, to: exit });
+  assert.equal(game.position.board[exit].kind, 'r');
+  game.undo();
+
+  i = Dimensions.ids.indexOf('holes');
+  boss.realm = { ...Dimensions.next(game, { ...boss, realm: { order: i - 1 } }, board, 1), holes: new Set([entry]) };
+  assert.equal(game.play(from, exit).realmFall, entry);
+  assert.equal(game.position.board[exit], null);
 });

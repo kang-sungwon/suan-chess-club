@@ -1052,3 +1052,35 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .square.boss-marked[data-boss-skill="demonPull"] { background-image: repeating-linear-gradient(45deg, #b541a48a 0 3px, transparent 3px 7px); }
 .square.boss-marked[data-boss-skill="demonSeal"] { background-image: repeating-linear-gradient(90deg, #5d65bd99 0 3px, transparent 3px 7px); }
 .square.boss-marked[data-boss-skill="demonRift"] { background-image: repeating-linear-gradient(135deg, #951f6492 0 5px, transparent 5px 9px); }
+
+.demon-dimension {
+  margin: 6px 0;
+  padding: 5px 8px;
+  border-left: 3px solid #d489f6;
+  background: #3a274a;
+  color: #f5dbff;
+  font-size: .84rem;
+}
+.boss-scp-art {
+  position: absolute;
+  z-index: 2;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 18%;
+  border: 1px solid #d9a0ea;
+  box-shadow: 0 0 3px #401a48;
+  background-image: url('assets/scp-portraits.jpg');
+  background-size: 400% 300%;
+  pointer-events: none;
+}
+.boss-realm-spider, .boss-realm-portal {
+  position: absolute;
+  pointer-events: none;
+  font-size: calc(65cqw / var(--columns));
+}
+.boss-realm-portal { color: #7129bf; text-shadow: 0 0 5px #f6aaff; }
+.square.realm-fog { background: #645d79; }
+.square.realm-fog.dark { background: #4e4966; }
+.square.realm-wall { background: #706b66; }
+.square.realm-mined { animation: boss-strike .7s ease-out; }
+@media (prefers-reduced-motion: reduce) { .square.realm-mined { animation: none; } }

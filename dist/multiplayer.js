@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessMultiplayer = (bossRules => {
+const ChessMultiplayer = ((bossRules, dimensions) => {
   const sides = ['w', 'b', 'r', 'u', 'g', 'y', 'v'];
   const armies = 'rnbqkbnr';
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
@@ -39,11 +39,13 @@ const ChessMultiplayer = (bossRules => {
         v: (at, depth) => [at + 8, depth],
       };
       const board = Array(this.size ** 2).fill(null);
+      this.pawnHomes = Object.fromEntries(this.sides.map(side => [side, []]));
       for (const side of this.sides) {
         for (const [column, kind] of [...armies].entries()) {
           const [backRow, backFile] = homes[side](homeStart + column, 0);
           const [pawnRow, pawnFile] = homes[side](homeStart + column, 1);
           board[backRow * this.size + backFile] = { side, kind };
+          this.pawnHomes[side].push(pawnRow * this.size + pawnFile);
           board[pawnRow * this.size + pawnFile] = { side, kind: 'p', first: true };
         }
       }
@@ -78,7 +80,7 @@ const ChessMultiplayer = (bossRules => {
     moves(onlyFrom, position = this.position) {
       const { board, turn, boss } = position;
       const canAttack = occupant => occupant && (boss ? occupant.side === 'boss' : occupant.side !== turn);
-      const blocked = index => boss?.spikes.has(index);
+      const blocked = index => boss?.spikes.has(index) || boss?.realm?.rocks.has(index);
       const options = [];
       for (const from of onlyFrom === undefined ? board.keys() : [onlyFrom]) {
         const piece = board[from];
@@ -128,15 +130,32 @@ const ChessMultiplayer = (bossRules => {
       return alive.length === 1 ? { type: 'winner', winner: alive[0] } : { type: 'active' };
     }
 
-    play(from, to, promotion) {
-      if (this.status().type !== 'active' || !this.moves(from).some(move => move.to === to && move.promotion === promotion)) return null;
+    requiresDuel(from, to) {
+      return dimensions.duel(this.position.boss, this.position.board, from, to)
+        && dimensions.hole(this, this.position.boss, from, to) === -1
+        && this.moves(from).some(move => move.to === to);
+    }
+
+    fusion(from, to) {
+      if (from == null) return null;
+      const { boss, board, turn } = this.position;
+      return dimensions.recipeFor(boss, from, to, turn, board);
+    }
+
+    play(from, to, promotion, duelWinner) {
+      const fusion = this.fusion(from, to);
+      if (this.status().type !== 'active' || (!fusion && !this.moves(from).some(move => move.to === to && move.promotion === promotion))) return null;
       const before = this.position;
       const board = before.board.slice();
       const moving = board[from];
-      const target = board[to];
+      const hole = fusion ? -1 : dimensions.hole(this, before.boss, from, to);
+      const needsDuel = hole === -1 && dimensions.duel(before.boss, board, from, to);
+      if (needsDuel && !['attacker', 'defender'].includes(duelWinner)) return null;
+      const lost = needsDuel && duelWinner === 'defender';
+      const target = hole === -1 && !lost && !fusion ? board[to] : null;
       const hitBoss = target?.kind === 'boss';
       const victim = hitBoss && bossRules.at(before.boss, to);
-      const hit = hitBoss ? bossRules.damageBoss(before.boss, to, bossDamage[moving.kind], from, this.sides.length) : null;
+      const hit = hitBoss ? bossRules.damageBoss(before.boss, to, bossDamage[moving.kind] + (moving.recipe?.damage ?? 0), from, this.sides.length) : null;
       let boss = hit?.state ?? before.boss;
       const stayed = hitBoss && !hit.defeated;
       const captured = stayed ? null : target;
@@ -153,11 +172,14 @@ const ChessMultiplayer = (bossRules => {
       if (hit?.defeated) {
         for (const index of victim.cells) board[index] = null;
       }
-      if (!stayed) {
-        board[from] = null;
-        board[to] = { side: moving.side, kind: promotion ?? moving.kind };
+      const landed = !stayed && !lost && hole === -1;
+      if (!stayed) board[from] = null;
+      if (landed) {
+        board[to] = { ...moving, first: false, kind: promotion ?? moving.kind };
+        if (fusion) board[to].recipe = fusion;
       }
-      const gearExit = stayed ? -1 : bossRules.gearExit(boss, board, to);
+      if ((lost || hole !== -1) && moving.kind === 'k') remove(moving.side);
+      const gearExit = landed && !fusion ? bossRules.gearExit(boss, board, to) : -1;
       const gearWarp = gearExit === -1 ? null : { from: to, to: gearExit };
       if (gearWarp) {
         const unit = board[to];
@@ -166,6 +188,15 @@ const ChessMultiplayer = (bossRules => {
         board[to] = null;
       }
       if (captured?.kind === 'k') remove(captured.side);
+
+      let realmMove;
+      if (boss?.realm) {
+        const result = dimensions.onMove(this, boss, board, { from, landing: landed && !fusion ? gearWarp?.to ?? to : -1,
+          side: moving.side, captured: captured || hit?.defeated });
+        boss = result.state;
+        realmMove = result.event;
+        for (const side of result.lostKings) remove(side);
+      }
 
       let bossAction;
       if (boss) {
@@ -187,9 +218,13 @@ const ChessMultiplayer = (bossRules => {
       }
       this.position = { board, turn: alive.length === 1 ? alive[0] : turn, alive };
       if (boss) this.position.boss = boss;
-      const san = hitBoss ? this.name(from) + ' → ' + bossRules.bossLabel(victim) + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
+      const san = fusion ? fusion.name + ' 제작 · ' + this.name(to) : hole !== -1 ? this.name(hole) + ' 구멍에 추락'
+        : lost ? this.name(from) + ' 결투 패배' : hitBoss ? this.name(from) + ' → ' + bossRules.bossLabel(victim) + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
+      if (realmMove && Object.keys(realmMove).length) record.realmMove = realmMove;
+      if (hole !== -1) record.realmFall = hole;
+      if (needsDuel) record.realmDuel = duelWinner;
       if (gearWarp) record.gearWarp = gearWarp;
       if (hitBoss) record.bossDamage = hit.inflicted;
       if (hit?.defeated) record.bossDefeated = hit.defeated;
@@ -249,18 +284,23 @@ const ChessMultiplayer = (bossRules => {
       }
       const strikingNext = (boss.ply + 1) % (beat * 2) === 0;
       let best;
+      let forcedFall;
       let bestScore = -Infinity;
       for (const move of this.moves()) {
         if (move.promotion && move.promotion !== 'q') continue;
         const { from, to } = move;
         const unit = board[from];
+        if (dimensions.hole(this, boss, from, to) !== -1) {
+          if (!forcedFall || unit.kind !== 'k') forcedFall = move;
+          continue;
+        }
         const target = targetSquares.get(to);
-        const damage = target ? bossDamage[unit.kind] : 0;
+        const damage = target ? bossDamage[unit.kind] + (unit.recipe?.damage ?? 0) : 0;
         if (target && damage >= target.hp + target.shield) return move;
         const exit = target ? -1 : bossRules.gearExit(boss, board, to, from);
         const destination = damage ? from : exit === -1 ? to : exit;
         const kingAfter = from === king ? destination : king;
-        const soldier = board[to]?.kind === 'soldier';
+        const soldier = board[to]?.side === 'boss' && !target;
         const threatenedBySoldier = kingAfter >= 0 && !soldier && royalDanger.has(kingAfter);
         const risk = (boss.danger.has(kingAfter) || threatenedBySoldier ? 90 : 0)
           + (boss.danger.has(destination) ? value[unit.kind] * (strikingNext ? 2.5 : .9) : 0);
@@ -279,7 +319,7 @@ const ChessMultiplayer = (bossRules => {
           bestScore = score;
         }
       }
-      return best;
+      return best ?? forcedFall;
     }
 
     undo() {
@@ -291,6 +331,9 @@ const ChessMultiplayer = (bossRules => {
   }
 
   return { MultiChess, bosses, bossDamage };
-})(typeof module === 'undefined' ? ChessBosses : require('./bosses.js'));
+})(
+  typeof module === 'undefined' ? ChessBosses : require('./bosses.js'),
+  typeof module === 'undefined' ? ChessDimensions : require('./dimensions.js'),
+);
 
 if (typeof module !== 'undefined') module.exports = ChessMultiplayer;

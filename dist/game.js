@@ -114,6 +114,7 @@ function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
+  const realm = boss?.realm;
   const finalDemon = boss?.units?.find(unit => unit.key === 'final-demon');
   const gearNumbers = new Map([...(boss?.gears ?? [])].map((index, order) => [index, order + 1]));
   const marks = new Map();
@@ -159,6 +160,15 @@ function renderParty() {
     const coordinate = game.name(index);
     const bossHere = bossUnits.get(index);
     const soldier = unit?.kind === 'soldier';
+    const scpMinion = unit?.kind === 'scp-minion';
+    const spider = unit?.kind === 'realm-spider';
+    const concealed = ChessDimensions.fog(game, realm, index) && !bossHere && !scpMinion;
+    const warning = realm?.warning.has(index);
+    const wall = realm?.rocks.has(index);
+    const pit = realm?.holes.has(index);
+    const portal = realm?.portals.includes(index);
+    const ball = realm?.balls.findIndex(item => item.index === index) ?? -1;
+    const fusion = unit?.side === position.turn && active && game.fusion(selection, index);
     const spike = boss?.spikes.has(index);
     const frozen = boss?.frozen.has(index);
     const gearNumber = gearNumbers.get(index);
@@ -185,6 +195,11 @@ function renderParty() {
     tile.classList.toggle('boss-marked', Boolean(marked));
     tile.classList.toggle('boss-struck', strikes.has(index));
     tile.classList.toggle('boss-frozen', Boolean(frozen));
+    tile.classList.toggle('realm-fog', Boolean(concealed));
+    tile.classList.toggle('fusion-target', Boolean(fusion));
+    tile.classList.toggle('realm-mined', last?.realmMove?.mine === index);
+    tile.classList.toggle('rock-warning', Boolean(warning));
+    tile.classList.toggle('realm-wall', Boolean(wall));
     tile.classList.toggle('boss-gear-tile', Boolean(gearNumber));
     tile.classList.toggle('boss-warp-entry', last?.gearWarp?.from === index);
     tile.classList.toggle('boss-warp-exit', last?.gearWarp?.to === index);
@@ -193,7 +208,14 @@ function renderParty() {
     tile.setAttribute('aria-label', [
       coordinate,
       bossHere ? ChessBosses.bossLabel(bossHere) + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
-        : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
+        : concealed ? '안개 속'
+          : scpMinion ? 'SCP-' + unit.scp + ' 미니언 · ' + ChessDimensions.scpNotes[unit.scp]
+            : spider ? '거미' : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + (unit.recipe?.name ?? pieceInfo[unit.kind][1]),
+      wall && '돌벽',
+      warning && '낙석 예고',
+      pit && '죽음 구멍',
+      portal && '포털',
+      fusion && '합성 가능',
       spike && '가시 장벽으로 이동 불가',
       frozen && '움직일 수 없는 기물',
       gearNumber && '기어 ' + gearNumber + (gearExit !== -1 ? ' · ' + game.name(gearExit) + '로 순간이동' : ' · 연결 대기'),
@@ -213,11 +235,31 @@ function renderParty() {
         serial.setAttribute('aria-hidden', 'true');
         tile.append(serial);
       }
-    } else if (soldier) {
+    } else if (scpMinion) {
+      const sprite = element('span', 'boss-scp-art');
+      sprite.dataset.scp = unit.scp;
+      sprite.setAttribute('aria-hidden', 'true');
+      configureScpPortrait(sprite, unit.scp);
+      tile.append(sprite);
+    } else if (spider && !concealed) {
+      const token = element('span', 'boss-realm-spider', '🕷');
+      token.setAttribute('aria-hidden', 'true');
+      tile.append(token);
+    } else if (soldier && !concealed) {
       const guard = element('span', 'boss-soldier', '♟');
       guard.setAttribute('aria-hidden', 'true');
       tile.append(guard);
-    } else if (unit && !bossHere) tile.append(pieceNode(unit.kind, unit.side));
+    } else if (unit && !bossHere && !concealed) tile.append(pieceNode(unit.kind, unit.side, unit.recipe));
+    for (const [show, css, glyph] of [
+      [pit, 'death-hole'], [portal, 'boss-realm-portal', '◉'], [wall, 'wall-stone'],
+      [warning, 'warning-mark', '!'], [ball >= 0, 'pool-ball'],
+    ]) {
+      if (!show) continue;
+      const mark = element('span', css, glyph);
+      if (css === 'pool-ball') mark.dataset.ball = ball;
+      mark.setAttribute('aria-hidden', 'true');
+      tile.append(mark);
+    }
     if (gearNumber) {
       const gear = element('span', 'boss-gear', '⚙');
       gear.setAttribute('aria-hidden', 'true');
@@ -291,7 +333,14 @@ function renderParty() {
     const row = element('li');
     const events = describeBossAction(move.bossAction);
     const warp = move.gearWarp && '기어 이동 ' + game.name(move.gearWarp.from) + ' → ' + game.name(move.gearWarp.to);
-    const detail = [move.san, warp, events].filter(Boolean).join(' · ')
+    const realmMove = move.realmMove;
+    const realmNotes = [
+      realmMove?.mine !== undefined && '지뢰 폭발',
+      realmMove?.portal && '포털 → ' + game.name(realmMove.portal.to),
+      realmMove?.killer && '비밀 킬러 발동',
+      realmMove?.reinforced !== undefined && '지원군 도착',
+    ].filter(Boolean);
+    const detail = [move.san, warp, events, ...realmNotes].filter(Boolean).join(' · ')
       + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
     row.append(element('span', '', String(index + 1)), element('span', '', partyLabel(move.before.turn)),
       element('span', index === history.length - 1 ? 'recent' : '', detail));
@@ -308,6 +357,9 @@ function describeBossAction(action) {
   return [
     action.demonAwakened && '판이 뒤틀리며 어둠의 악마 등장',
     action.title,
+    action.realmEffect?.shifted && '판 전환 · ' + ChessDimensions.catalog[action.realmEffect.shifted][0],
+    action.scps?.length && action.scps.map(entry => 'SCP-' + entry.scp).join(', '),
+    action.minionEffects?.length && 'SCP 미니언 능력 발동',
     action.actions?.map(attack => attack.bossName + ' ' + describeBossAction(attack)).join(' / '),
     action.spawned?.length && '군사 ' + action.spawned.length + '기 등장',
     action.soldiers?.length && '군사 ' + action.soldiers.length + '기 이동',
@@ -359,6 +411,13 @@ function renderSiegePanel(boss, active) {
   const note = warnings.length ? warnings.join(' / ') + '까지 ' + due + '수'
     : describeBossAction(game.history.at(-1)?.bossAction) || '보스들이 다음 공격을 준비하고 있어요.';
   updateText('siege-pattern', active ? note : '');
+  const realm = get('demon-dimension');
+  realm.hidden = !boss.realm;
+  if (boss.realm) {
+    const [title, detail] = ChessDimensions.catalog[boss.realm.id];
+    updateText('demon-dimension', '현재 판 · ' + title + ' · ' + detail);
+    realm.dataset.mode = boss.realm.id;
+  } else delete realm.dataset.mode;
   const roster = get('siege-roster');
   roster.replaceChildren(...ChessBosses.unitsOnBoard(boss).map(unit => {
     const card = element('li', 'siege-boss');
@@ -1069,7 +1128,14 @@ function animateMove(move, reversed = false) {
 
 function play(from, to, promotion, duelWinner) {
   if (isParty()) {
-    finishMove(game.play(from, to, promotion));
+    if (!duelWinner && game.requiresDuel(from, to)) {
+      const { board } = game.position;
+      const attacker = board[from].kind.toUpperCase();
+      const defender = ({ 'scp-minion': 'b', 'realm-spider': 'n', soldier: 'p' })[board[to].kind];
+      startDuel(attacker, defender, winner => play(from, to, promotion, winner), side => side === 'b' || computerTurn());
+      return;
+    }
+    finishMove(game.play(from, to, promotion, duelWinner));
     return;
   }
   if (game.pvp && !duelWinner) {
@@ -1108,6 +1174,16 @@ function animateGlitchLine(from, to, kind) {
 function animateBossAction(action) {
   if (!action) return;
   for (const attack of action.actions ?? []) animateBossAction(attack);
+  if (action.realmEffect?.shifted) {
+    board.animate([
+      { filter: 'none' }, { filter: 'hue-rotate(75deg) contrast(1.3)' }, { filter: 'none' },
+    ], { duration: 520, easing: 'ease-out' });
+  }
+  for (const { index } of action.scps ?? []) animateBurst(index, '.boss-scp-art');
+  for (const effect of action.minionEffects ?? []) {
+    animateBurst(effect.index, '.boss-scp-art');
+    if (effect.movement) slidePiece(effect.movement.from, effect.movement.to);
+  }
   if (action.demonAwakened) {
     board.animate([
       { transform: 'none', filter: 'none' },
@@ -1170,7 +1246,8 @@ function animateBossAction(action) {
 function finishMove(move) {
   if (!move) return;
   const hitBoss = move.bossDamage !== undefined && !move.bossDefeated;
-  focusedSquare = move.gearWarp?.to ?? move.portal?.to ?? (move.hit || move.power || hitBoss ? move.from : move.to);
+  focusedSquare = move.realmMove?.portal?.to ?? move.realmFall ?? move.gearWarp?.to ?? move.portal?.to
+    ?? (move.hit || move.power || hitBoss ? move.from : move.to);
   const fall = move.falls?.find(event => event.from === move.from);
   if (fall) focusedSquare = fall.hole;
   selection = null;
@@ -1182,8 +1259,8 @@ function finishMove(move) {
         const token = move.before.board[move.to];
         const unit = ChessBosses.unitsOnBoard(game.position.boss).find(boss => boss.key === token.key);
         if (unit && (!move.bossAction?.machineMove || token.id !== 'machine') && (!move.bossAction?.demonMove || token.key !== 'final-demon')) animateBurst(unit.index, '.boss-art');
-      } else if (move.gearWarp) {
-        const { from, to } = move.gearWarp;
+      } else if (move.realmMove?.portal || move.gearWarp) {
+        const { from, to } = move.realmMove?.portal ?? move.gearWarp;
         animatePiece(squareAt(to)?.querySelector('.piece'), [
           { transform: moveTransform(move.from, to), opacity: 1 },
           { transform: moveTransform(from, to), opacity: .2, offset: .48 },
@@ -1246,6 +1323,10 @@ function selectSquare(index) {
   const { position } = game;
   if (computerTurn() || game.status().type !== 'active') return;
   if (isParty()) {
+    if (game.fusion(selection, index)) {
+      play(selection, index);
+      return;
+    }
     const options = selection === null ? [] : game.moves(selection).filter(move => move.to === index);
     if (options[0]?.promotion) openPromotion(selection, index, options);
     else if (options.length) play(selection, index);

@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessBosses = ((otter, machine, glitch) => {
+const ChessBosses = ((otter, machine, glitch, dimensions) => {
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   const diagonal = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
   const adjacent = [...straight, ...diagonal];
@@ -312,6 +312,8 @@ const ChessBosses = ((otter, machine, glitch) => {
     const math = otter.skills[kind];
     const has = effect => math?.effects.includes(effect);
     const event = { title: intent.label, kind, bossId: boss.id, bossKey: boss.key, bossName: bossLabel(boss), origin: intent.origin ?? boss.index };
+    if (kind === 'demonScp') event.scpCells = cells.slice(0, enraged ? 3 : 2);
+    if (kind === 'demonShift') event.shiftRealm = true;
     if (intent.orders) event.displaced = controlPieces(game, boss, board, intent.orders);
     if (math) {
       event.glyph = math.glyph;
@@ -447,6 +449,45 @@ const ChessBosses = ((otter, machine, glitch) => {
     return { demonAwakened: true, displaced };
   }
 
+  function updateDimension(game, state, board, actions, awakening) {
+    const demonAlive = state.units.some(unit => unit.key === 'final-demon' && unit.hp > 0);
+    const result = {};
+    const changing = demonAlive && (awakening || actions.some(action => action.shiftRealm)
+      || (state.realm && state.ply - state.realm.began >= Math.max(4, game.sides.length)));
+    if (changing || !demonAlive && state.realm) {
+      const visitors = state.units.filter(unit => unit.realmVisitor);
+      for (const unit of visitors) {
+        for (const cell of unit.cells) if (board[cell]?.key === unit.key) board[cell] = null;
+        state.maxHp -= unit.maxHp;
+      }
+      state.units = state.units.filter(unit => !unit.realmVisitor);
+      const removedKeys = new Set(visitors.map(unit => unit.key));
+      state.intents = state.intents.filter(intent => !removedKeys.has(intent.key));
+
+      if (changing) {
+        state.realm = dimensions.next(game, state, board, state.ply);
+        result.shifted = state.realm.id;
+        const visitors = state.realm.id === 'boss' ? ['golem'] : state.realm.id === 'siege' ? ['golem', 'scorpion'] : [];
+        const demon = state.units.find(unit => unit.key === 'final-demon');
+        for (const [i, id] of visitors.entries()) {
+          const index = [...board.keys()].filter(cell => !board[cell] && !state.spikes.has(cell)
+            && game.cell(Math.floor(cell / game.size), cell % game.size) !== -1)
+            .sort((a, b) => Math.abs(distance(game, demon.index, a) - 5) - Math.abs(distance(game, demon.index, b) - 5) || a - b)[0];
+          if (index === undefined) continue;
+          const unit = { ...fighter(game, id, index, 12), realmVisitor: true, key: 'realm-' + state.ply + '-' + i };
+          state.units.push(unit);
+          state.maxHp += unit.maxHp;
+          board[index] = { side: 'boss', kind: 'boss', id, key: unit.key };
+        }
+      } else {
+        state.realm = null;
+        for (const [index, unit] of board.entries()) if (unit?.kind === 'realm-spider') board[index] = null;
+      }
+    }
+    if (state.realm && !changing) Object.assign(result, dimensions.tick(game, state, board));
+    return result;
+  }
+
   function advanceAll(game, state, board) {
     const lostKings = new Set();
     const round = interval(game, state);
@@ -457,9 +498,10 @@ const ChessBosses = ((otter, machine, glitch) => {
       const next = enterPhase(unit, unit.casts ?? 0);
       if (!next.hp) return next;
       if (next.key === 'final-demon') {
-        const choice = glitch.finalDestination(game, next, board, state.spikes);
+        const obstacles = state.realm ? new Map([...state.spikes, ...[...state.realm.rocks, ...state.realm.holes].map(index => [index, Infinity])]) : state.spikes;
+        const choice = glitch.finalDestination(game, next, board, obstacles);
         if (!choice) return next;
-        const demon = { ...next, spikes: state.spikes, heading: choice.heading, lastSquare: next.index };
+        const demon = { ...next, spikes: obstacles, heading: choice.heading, lastSquare: next.index };
         demonMove = moveBoss(game, demon, board, choice.index);
         delete demon.spikes;
         if (demonMove) for (const cell of demon.cells) state.gears?.delete(cell);
@@ -502,7 +544,7 @@ const ChessBosses = ((otter, machine, glitch) => {
       } else {
         const selected = new Set();
         for (let i = 0; i < state.units.length && selected.size < 2; i++) {
-          const index = state.cursor;
+          const index = state.cursor % state.units.length;
           state.cursor = (state.cursor + 1) % state.units.length;
           if (state.units[index].hp && !(awakening && state.units[index].key === 'final-demon')) selected.add(index);
         }
@@ -530,6 +572,16 @@ const ChessBosses = ((otter, machine, glitch) => {
       }
       if (soldiers.length) event = { ...event, soldiers };
     }
+    const actions = event?.actions ?? [];
+    const realmEffect = updateDimension(game, state, board, actions, awakening);
+    for (const action of actions) {
+      if (action.scpCells) action.scps = dimensions.summon(state, board, action.scpCells);
+    }
+    if (state.ply % Math.max(3, game.sides.length) === 0 && !actions.some(action => action.scps?.length)) {
+      const minionEffects = dimensions.minions(game, state, board);
+      if (minionEffects.length) event = { ...event, minionEffects };
+    }
+    if (Object.keys(realmEffect).length) event = { ...event, realmEffect };
     state.hp = state.units.reduce((total, unit) => total + unit.hp, 0);
     state.danger = new Set(state.intents.flatMap(intent => intent.lethal ? intent.cells : []));
     for (const index of state.frozen.keys()) if (!isPlayer(board[index])) state.frozen.delete(index);
@@ -544,6 +596,7 @@ const ChessBosses = ((otter, machine, glitch) => {
   typeof module === 'undefined' ? ChessOtter : require('./otter.js'),
   typeof module === 'undefined' ? ChessMachine : require('./machine.js'),
   typeof module === 'undefined' ? ChessGlitch : require('./glitch.js'),
+  typeof module === 'undefined' ? ChessDimensions : require('./dimensions.js'),
 );
 
 if (typeof module !== 'undefined') module.exports = ChessBosses;
