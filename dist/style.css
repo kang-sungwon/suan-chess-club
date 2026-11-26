@@ -917,3 +917,27 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .siege-boss strong, .siege-boss p { display: block; font-size: .69rem; line-height: 1.25; }
 .siege-boss p { color: #e4cdb8; font-variant-numeric: tabular-nums; }
 .square.boss-struck[data-boss-strike="overload"] { animation-name: boss-lightning; }
+
+.boss-art[data-boss="otter"] { background: url('assets/rift-otter.png') center / contain no-repeat; }
+.square.boss-giant { background: #51436b; }
+.square.boss-giant.dark { background: #493761; }
+.square.boss-giant.capture { box-shadow: inset 0 0 0 2px #ddacf8; }
+.square.boss-hit-cell { outline: 2px solid #f8d589; outline-offset: -2px; }
+.square.boss-giant .boss-art, .siege-board .square.boss-giant .boss-art { width: 485%; z-index: 3; }
+.otter-warning, .otter-projectile {
+  position: absolute;
+  z-index: 4;
+  color: #fff3b4;
+  text-shadow: 0 1px 3px #43156b, 0 0 4px #43156b;
+  pointer-events: none;
+  font: 800 clamp(.62rem, 2.2cqw, 1.1rem)/1 system-ui, sans-serif;
+}
+.otter-warning { top: 5%; right: 6%; }
+.otter-projectile { color: #fff; font-size: clamp(.8rem, 3.6cqw, 1.55rem); }
+.otter-skills { margin-top: 8px; border: 1px solid #6a4f79; border-radius: 8px; background: #272232; }
+.otter-skills summary { padding: 8px 12px; color: #ead3fb; font-size: .84rem; cursor: pointer; }
+#otter-skill-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; padding: 0 12px 10px; max-height: 250px; overflow: auto; }
+#otter-skill-list h3 { margin: 4px 0; color: #ffcfab; font-size: .85rem; }
+#otter-skill-list ol { padding-inline-start: 1.4em; margin: 0; }
+#otter-skill-list li { margin-block: 4px; font-size: .75rem; }
+#otter-skill-list li span { display: block; color: #d4c2df; }

@@ -122,7 +122,7 @@ function renderParty() {
     }
   }
   const bossUnits = new Map((boss?.units ?? (boss ? [boss] : []))
-    .filter(unit => unit.hp).map(unit => [unit.index, unit]));
+    .filter(unit => unit.hp).flatMap(unit => unit.cells.map(index => [index, unit])));
   const status = game.status();
   renderSpectatorControls(status);
   const active = status.type === 'active';
@@ -169,6 +169,8 @@ function renderParty() {
     tile.classList.toggle('reachable', options.has(index));
     tile.classList.toggle('capture', options.has(index) && Boolean(unit));
     tile.classList.toggle('boss-square', Boolean(bossHere));
+    tile.classList.toggle('boss-giant', bossHere?.id === 'otter');
+    tile.classList.toggle('boss-hit-cell', last?.bossDamage !== undefined && last.to === index);
     tile.classList.toggle('boss-threat', Boolean(danger));
     tile.classList.toggle('boss-marked', Boolean(marked));
     tile.classList.toggle('boss-struck', strikes.has(index));
@@ -185,7 +187,7 @@ function renderParty() {
       options.has(index) && (bossHere ? '보스 공격 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
     if (unit?.side === position.turn && !frozen && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
-    if (bossHere) {
+    if (bossHere?.index === index) {
       const marker = element('span', 'boss-art');
       marker.dataset.boss = bossHere.id;
       marker.classList.toggle('boss-enraged', bossHere.phase === 2);
@@ -195,7 +197,12 @@ function renderParty() {
       const guard = element('span', 'boss-soldier', '♟');
       guard.setAttribute('aria-hidden', 'true');
       tile.append(guard);
-    } else if (unit) tile.append(pieceNode(unit.kind, unit.side));
+    } else if (unit && !bossHere) tile.append(pieceNode(unit.kind, unit.side));
+    if (marked?.glyph) {
+      const glyph = element('span', 'otter-warning', marked.glyph);
+      glyph.setAttribute('aria-hidden', 'true');
+      tile.append(glyph);
+    }
     if (spike) {
       const barrier = element('span', 'boss-spikes');
       barrier.setAttribute('aria-hidden', 'true');
@@ -238,7 +245,7 @@ function renderParty() {
     if (boss.units) renderSiegePanel(boss, active);
     else renderBossPanel(boss, active);
     updateText('mode-notice', boss.units
-      ? '여덟 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 공격해요.'
+      ? '아홉 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 공격해요.'
       : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
   } else {
     updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
@@ -287,11 +294,14 @@ function renderBossPanel(boss, active) {
   const profile = ChessMultiplayer.bosses[boss.id];
   const skills = (boss.phase === 2 ? profile.phaseTwo : profile.skills).map(skill => ChessBosses.titles[skill]);
   updateText('boss-phase', boss.phase + '페이즈');
-  updateText('boss-description', skills.join(' · '));
+  updateText('boss-description', boss.id === 'otter'
+    ? '5×5 몸체 · 어느 몸체 칸을 공격해도 같은 체력이 줄어요. 250 HP 이하에서 2페이즈가 열려요.'
+    : skills.join(' · '));
   const selected = game.position.board[selection];
   const attack = selected && ChessMultiplayer.bossDamage[selected.kind];
+  const cycle = ChessBosses.interval(game, boss) * 2;
   const note = boss.intent
-    ? boss.intent.label + '까지 ' + (playerCount * 2 - boss.ply % (playerCount * 2)) + '수'
+    ? boss.intent.label + '까지 ' + (cycle - boss.ply % cycle) + '수'
     : describeBossAction(game.history.at(-1)?.bossAction) || '다음 능력을 준비하고 있어요.';
   updateText('boss-pattern', !active ? '' : note + (attack ? ' · 선택한 기물 피해 ' + attack : ''));
 }
@@ -700,6 +710,7 @@ function render(changed = false) {
   get('party-players').hidden = !party;
   get('boss-panel').hidden = !game.position.boss || Boolean(game.position.boss.units);
   get('siege-panel').hidden = !game.position.boss?.units;
+  get('otter-skills').hidden = game.position.boss?.id !== 'otter';
   get('top-player').hidden = party;
   get('bottom-player').hidden = party;
   get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos';
@@ -1041,6 +1052,18 @@ function animateBossAction(action) {
     ], { duration: 270, easing: 'ease-out' });
   }
   for (const index of action.spawned ?? []) animateBurst(index, '.boss-soldier');
+  if (action.glyph) {
+    for (const index of action.mathCells) {
+      const symbol = element('span', 'otter-projectile', action.glyph);
+      symbol.setAttribute('aria-hidden', 'true');
+      squareAt(index).append(symbol);
+      symbol.animate([
+        { transform: moveTransform(action.origin, index) + ' scale(.4)', opacity: 0 },
+        { transform: 'none', opacity: 1, offset: .7 },
+        { transform: 'scale(1.35)', opacity: 0 },
+      ], { duration: 460, easing: 'ease-out' }).onfinish = () => symbol.remove();
+    }
+  }
   for (const { from, to } of action.displaced ?? []) slidePiece(from, to);
 }
 
@@ -1055,8 +1078,12 @@ function finishMove(move) {
   render(true);
   if (isParty()) {
     if (!reducedMotion.matches) {
-      if (hitBoss) animateBurst(move.to, '.boss-art');
-      else if (squareAt(move.to)?.querySelector('.piece')) slidePiece(move.from, move.to);
+      if (hitBoss) {
+        const id = move.before.board[move.to].id;
+        const position = game.position.boss;
+        const unit = position.units?.find(boss => boss.id === id) ?? position;
+        animateBurst(unit.index, '.boss-art');
+      } else if (squareAt(move.to)?.querySelector('.piece')) slidePiece(move.from, move.to);
       animateBossAction(move.bossAction);
     }
   } else animateMove(move);
@@ -1323,6 +1350,19 @@ bossPicker.append(...Object.entries(ChessMultiplayer.bosses).map(([id, boss]) =>
   option.value = id;
   return option;
 }));
+const otterSkillList = get('otter-skill-list');
+for (const [index, skills] of [ChessOtter.profile.skills, ChessOtter.profile.phaseTwo].entries()) {
+  const phase = element('section');
+  const list = element('ol');
+  for (const id of skills) {
+    const skill = ChessOtter.skills[id];
+    const row = element('li');
+    row.append(element('strong', '', skill.glyph + ' ' + skill.title), element('span', '', skill.description));
+    list.append(row);
+  }
+  phase.append(element('h3', '', (index + 1) + '페이즈'), list);
+  otterSkillList.append(phase);
+}
 bossPicker.addEventListener('change', () => {
   const requestedBoss = bossPicker.value;
   bossPicker.value = bossChoice;

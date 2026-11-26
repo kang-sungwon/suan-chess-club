@@ -6,16 +6,17 @@
   <meta name="description" content="한 화면에서 최대 네 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=boss-siege">
+  <link rel="stylesheet" href="style.css?v=rift-otter">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=ai-spectator" defer></script>
   <script src="rules.js?v=ai-spectator" defer></script>
   <script src="computer.js?v=ai-spectator" defer></script>
-  <script src="bosses.js?v=boss-siege" defer></script>
-  <script src="multiplayer.js?v=boss-siege" defer></script>
+  <script src="otter.js?v=rift-otter" defer></script>
+  <script src="bosses.js?v=rift-otter" defer></script>
+  <script src="multiplayer.js?v=rift-otter" defer></script>
   <script src="duel.js?v=ai-spectator" defer></script>
-  <script src="game.js?v=boss-siege" defer></script>
+  <script src="game.js?v=rift-otter" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -95,6 +96,10 @@
           <p id="boss-pattern" role="status"></p>
         </div>
       </section>
+      <details id="otter-skills" class="otter-skills" hidden>
+        <summary>균열의 수달 기술 30가지</summary>
+        <div id="otter-skill-list"></div>
+      </details>
       <section id="siege-panel" class="siege-panel" aria-label="보스 총공세 정보" hidden>
         <div class="siege-heading">
           <h2>보스 총공세</h2>

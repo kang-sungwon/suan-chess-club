@@ -311,15 +311,15 @@ test('the hydra freezes a chosen piece for one cycle and later heals its wounds'
   assert.equal(game.position.boss.hp, hp + 6);
 });
 
-test('eight bosses have distinct phase-two openings and healing cannot revert an unlocked phase', () => {
+test('nine bosses have distinct phase-two openings and healing cannot revert an unlocked phase', () => {
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const rules = require('../dist/bosses');
-  assert.equal(Object.keys(bosses).length, 8);
+  assert.equal(Object.keys(bosses).length, 9);
   for (const [id, profile] of Object.entries(bosses)) {
     const game = new MultiChess(2, { boss: id });
     const { boss, board } = game.position;
     assert.equal(boss.phase, 1);
-    const entering = { ...boss, ply: 1, hp: Math.floor(boss.maxHp / 2) };
+    const entering = { ...boss, ply: rules.interval(game, boss) - 1, hp: Math.floor(boss.maxHp / 2) };
     const { boss: second } = rules.advance(game, entering, board.slice());
     assert.equal(second.phase, 2);
     assert.ok(!profile.skills.includes(second.intent.kind));
@@ -333,7 +333,7 @@ test('all-boss mode fields every boss, warns multiple attacks and requires all b
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const game = new MultiChess(2, { boss: 'all' });
   assert.equal(game.position.boss.units.length, Object.keys(bosses).length);
-  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 8);
+  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 33);
   const step = () => {
     const move = game.moves().find(option => game.position.board[option.to]?.kind !== 'boss');
     return game.play(move.from, move.to, move.promotion);
@@ -357,7 +357,7 @@ test('all-boss mode fields every boss, warns multiple attacks and requires all b
   const hit = game.play(open, target.index);
   assert.equal(hit.bossDefeated, target.id);
   assert.equal(game.status().type, 'active');
-  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, 7);
+  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, 8);
   assert.ok(game.undo());
   assert.equal(game.position.board[target.index].kind, 'boss');
 });
@@ -389,7 +389,7 @@ test('defeating the last live boss ends all-boss mode and cancels its telegraph'
   const game = new MultiChess(2, { boss: 'all' });
   const { boss, board } = game.position;
   const final = boss.units[0];
-  for (const unit of boss.units.slice(1)) board[unit.index] = null;
+  for (const unit of boss.units.slice(1)) for (const index of unit.cells) board[index] = null;
   boss.units = boss.units.map(unit => ({ ...unit, hp: unit === final ? 1 : 0 }));
   boss.hp = 1;
   const from = game.offset(final.index, 1, 0);
@@ -398,4 +398,83 @@ test('defeating the last live boss ends all-boss mode and cancels its telegraph'
   assert.equal(game.status().type, 'boss-win');
   assert.equal(game.position.boss.intents.length, 0);
   assert.equal(game.position.boss.danger.size, 0);
+});
+
+test('the Rift Otter starts at 500 HP and occupies an exact playable 5×5 footprint at every player count', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  for (const playerCount of [2, 3, 4]) {
+    const game = new MultiChess(playerCount, { boss: 'otter' });
+    const { boss, board } = game.position;
+    assert.equal(boss.hp, 500);
+    assert.equal(boss.cells.length, 25);
+    assert.equal(new Set(boss.cells.map(index => Math.floor(index / game.size))).size, 5);
+    assert.equal(new Set(boss.cells.map(index => index % game.size)).size, 5);
+    assert.ok(boss.cells.every(index => board[index].id === 'otter'));
+    assert.equal(board.filter(unit => unit && unit.side !== 'boss').length, playerCount * 16);
+    board[game.offset(boss.cells[0], -1, 0)] = { side: 'w', kind: 'r' };
+    const from = game.offset(boss.cells[0], -1, 0);
+    assert.equal(game.play(from, boss.cells[0]).bossDamage, 6);
+    assert.equal(game.position.boss.hp, 494);
+    assert.equal(game.position.board[from].kind, 'r');
+  }
+});
+
+test('the Rift Otter casts 30 distinct registered abilities, with fifteen assigned to each phase', () => {
+  const { MultiChess, bosses } = require('../dist/multiplayer');
+  const { plan } = require('../dist/bosses');
+  const { skills } = require('../dist/otter');
+  const game = new MultiChess(2, { boss: 'otter' });
+  const boss = game.position.boss;
+  const seen = new Set();
+  for (const phase of [1, 2]) {
+    for (let cycle = 0; cycle < 15; cycle++) {
+      const intent = plan(game, { ...boss, phase }, game.position.board, cycle);
+      assert.ok(skills[intent.kind]);
+      assert.ok(intent.cells.every(square => !boss.cells.includes(square)));
+      seen.add(intent.kind);
+    }
+  }
+  assert.equal(seen.size, 30);
+  assert.equal(bosses.otter.skills.length, 15);
+  assert.equal(bosses.otter.phaseTwo.length, 15);
+});
+
+test('defeating the Rift Otter clears the whole footprint and undo restores it', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'otter' });
+  const { boss, board } = game.position;
+  const from = game.offset(boss.cells[0], -1, 0);
+  board[from] = { side: 'w', kind: 'r' };
+  boss.hp = 6;
+  const hit = game.play(from, boss.cells[0]);
+  assert.equal(hit.bossDefeated, 'otter');
+  assert.equal(game.status().type, 'boss-win');
+  assert.ok(!game.position.board.some(unit => unit?.kind === 'boss'));
+  assert.ok(game.undo());
+  assert.ok(boss.cells.every(index => game.position.board[index].id === 'otter'));
+});
+
+test('each of the thirty Rift Otter abilities resolves and coordinate shifting moves all 25 cells', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const { skills } = require('../dist/otter');
+  for (const [phase, catalog] of [1, 2].map(phase => [phase, phase === 1 ? 'skills' : 'phaseTwo'])) {
+    const game = new MultiChess(2, { boss: 'otter' });
+    const original = game.position.boss;
+    for (const [cycle, kind] of rules.profiles.otter[catalog].entries()) {
+      const board = game.position.board.slice();
+      const boss = { ...original, phase, ply: 1, hp: phase === 1 ? 350 : 200 };
+      boss.intent = rules.plan(game, boss, board, cycle);
+      const result = rules.advance(game, boss, board);
+      assert.equal(result.event.kind, kind);
+      assert.equal(result.event.glyph, skills[kind].glyph);
+      if (kind === 'coordinates') {
+        assert.ok(result.event.movement);
+        assert.notEqual(result.boss.index, original.index);
+        assert.equal(result.boss.cells.length, 25);
+        assert.ok(result.boss.cells.every(index => board[index].id === 'otter'));
+        assert.ok(original.cells.filter(index => !result.boss.cells.includes(index)).every(index => !board[index]));
+      }
+    }
+  }
 });

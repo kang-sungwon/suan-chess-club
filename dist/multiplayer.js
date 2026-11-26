@@ -15,7 +15,7 @@ const ChessMultiplayer = (bossRules => {
 
   class MultiChess {
     constructor(count, { boss = null } = {}) {
-      this.size = count === 2 ? 8 : count === 3 ? 12 : 14;
+      this.size = boss === 'otter' ? 8 + count * 2 : boss === 'all' ? 10 + count * 2 : [8, 12, 14][count - 2];
       this.corner = (this.size - 8) / 2;
       this.sides = sides.slice(0, count);
       this.history = [];
@@ -39,7 +39,7 @@ const ChessMultiplayer = (bossRules => {
       if (boss) {
         this.position.boss = bossRules.start(this, boss);
         for (const unit of this.position.boss.units ?? [this.position.boss]) {
-          board[unit.index] = { side: 'boss', kind: 'boss', id: unit.id };
+          for (const index of unit.cells) board[index] = { side: 'boss', kind: 'boss', id: unit.id };
         }
       }
     }
@@ -133,6 +133,9 @@ const ChessMultiplayer = (bossRules => {
         }
       };
 
+      if (hit?.defeated) {
+        for (const index of bossRules.at(before.boss, to).cells) board[index] = null;
+      }
       if (!stayed) {
         board[from] = null;
         board[to] = { side: moving.side, kind: promotion ?? moving.kind };
@@ -204,20 +207,21 @@ const ChessMultiplayer = (bossRules => {
     chooseAgainstBoss() {
       const { board, turn, boss } = this.position;
       const targets = (boss.units ?? [boss]).filter(unit => unit.hp > 0);
-      const targetSquares = new Map(targets.map(unit => [unit.index, unit]));
-      const distance = index => Math.min(...targets.map(unit => Math.max(
+      const targetSquares = new Map(targets.flatMap(unit => unit.cells.map(index => [index, unit])));
+      const distance = index => Math.min(...targets.map(unit => Math.max(0, Math.max(
         Math.abs(Math.floor(index / this.size) - Math.floor(unit.index / this.size)),
         Math.abs(index % this.size - unit.index % this.size),
-      )));
+      ) - (unit.id === 'otter' ? 2 : 0))));
       const king = board.findIndex(unit => unit?.side === turn && unit.kind === 'k');
       const royalDanger = new Set(boss.danger);
-      if ((boss.ply + 1) % this.sides.length === 0) {
+      const beat = bossRules.interval(this, boss);
+      if ((boss.ply + 1) % beat === 0) {
         for (const [index, unit] of board.entries()) {
           if (unit?.kind !== 'soldier') continue;
           for (const [dy, dx] of straight) royalDanger.add(this.offset(index, dy, dx));
         }
       }
-      const strikingNext = (boss.ply + 1) % (this.sides.length * 2) === 0;
+      const strikingNext = (boss.ply + 1) % (beat * 2) === 0;
       let best;
       let bestScore = -Infinity;
       for (const move of this.moves()) {
