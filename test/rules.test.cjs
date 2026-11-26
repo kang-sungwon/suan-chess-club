@@ -713,3 +713,45 @@ test('a castling rook falls if its own path crosses a hole', () => {
   assert.equal(game.position.board[square('c1')], 'K');
   assert.equal(game.position.board[square('d1')], null);
 });
+
+test('SCP-096 appears on the fourth rank and removes only pieces that can attack its square', () => {
+  const game = new Chess(undefined, { scp: '096' });
+  assert.equal(game.position.scp.index, square('d4'));
+  const [move] = play(game, ['e2', 'e3']);
+  assert.deepEqual(move.scpEffect.removed, [{ index: square('e3'), piece: 'P' }]);
+  assert.equal(game.position.board[square('e3')], null);
+  assert.equal(game.position.board[square('d2')], 'P');
+  game.undo();
+  assert.equal(game.position.board[square('e2')], 'P');
+  assert.equal(game.position.scp.index, square('d4'));
+});
+
+test('SCP-173 stops a nearby piece for the next turn', () => {
+  const game = new Chess('7k/8/8/4p3/8/8/P7/7K w - - 0 1', { scp: '173' });
+  const [move] = play(game, ['a2', 'a3']);
+  assert.equal(move.scpEffect.frozen, square('e5'));
+  assert.deepEqual(legalMoves(game.position, square('e5')), []);
+  play(game, ['h8', 'h7']);
+  assert.equal(game.position.scp.frozen, null);
+});
+
+test('the ten SCP choices produce different effects', () => {
+  const { catalog } = require('../dist/scp.js');
+  assert.equal(Object.keys(catalog).length, 10);
+  const cases = [
+    ['106', '7k/8/3p4/8/8/8/P7/7K w - - 0 1', [['a2','a3']], game => game.position.board[square('d5')] === 'p'],
+    ['999', '7k/8/8/8/4P3/8/8/R6K w - - 0 1', [['a1','a2']], game => game.position.board[square('f4')] === 'P'],
+    ['914', '7k/8/8/8/4P3/8/8/R6K w - - 0 1', [['a1','a2']], game => game.position.board[square('e4')] === 'N'],
+    ['294', undefined, [['a2','a3']], game => game.position.scp.blocked.size === 2],
+    ['500', '7k/8/8/8/1p6/8/8/1R5K w - - 0 1', [['b1','b4']], game => game.position.board[square('b7')] === 'p'],
+    ['860', '7k/8/8/8/4P3/8/8/R6K w - - 0 1', [['a1','a2']], game => game.position.board[square('a4')] === 'P'],
+    ['049', '7k/8/8/4p3/8/8/8/R6K w - - 0 1', [['a1','a2'],['h8','h7'],['a2','a1']], game => game.position.board[square('e5')] === 'P'],
+    ['682', '7k/8/8/2q5/8/8/8/R6K w - - 0 1', [['a1','a2'],['h8','h7'],['a2','a1']], game => game.position.board[square('c5')] === null],
+  ];
+  for (const [id, fen, turns, changed] of cases) {
+    const game = new Chess(fen, { scp: id, random: () => 0 });
+    const records = play(game, ...turns);
+    assert.equal(records.at(-1).scpEffect.id, id);
+    assert.ok(changed(game), id);
+  }
+});

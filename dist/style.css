@@ -675,3 +675,42 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .hole-new .death-hole { box-shadow: 0 0 0 2px #ddab86, inset 0 2px 3px #473a4e; }
 .square.hole-risk { box-shadow: inset 0 0 0 3px #a7444e; }
 .square .falling-piece { z-index: 5; }
+
+.scp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 8px; }
+.scp-tools label, .scp-tools a { color: #ded0c4; font-size: .875rem; }
+.scp-tools select {
+  min-height: 39px;
+  color: #f5e9dc;
+  background: #332e2c;
+  border: 1px solid #756053;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: .875rem;
+}
+.scp-tools a { text-decoration-color: #bd9874; text-underline-offset: 3px; }
+.square.scp-square { background: #716067; box-shadow: inset 0 0 0 2px #533f48; }
+.square.scp-affected { box-shadow: inset 0 0 0 3px #a4494b; }
+.scp-token {
+  width: 76%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  color: #ffebd0;
+  background: radial-gradient(circle at 45% 33%, #8c5862, #3c2838 70%);
+  border: 2px solid #e7af91;
+  border-radius: 32% 32% 44% 44%;
+  font: 800 6cqw/1 system-ui, sans-serif;
+  box-shadow: 0 2px 5px #2e182b80;
+  pointer-events: none;
+}
+.scp-token[data-scp="096"] { border-radius: 46% 46% 23% 23%; color: #fff5d8; background: #473043; }
+.scp-token[data-scp="999"] { border-radius: 55% 45% 42% 50%; background: #895631; }
+.scp-token[data-scp="860"] { background: #345775; border-color: #a8d5e5; }
+.scp-token[data-scp="173"] { background: #514c4b; border-radius: 24% 24% 38% 38%; }
+.scp-spill {
+  width: 78%; height: 64%; border-radius: 50% 40% 50% 38%;
+  background: radial-gradient(ellipse, #497a8a, #27464f 62%, #a2c4c5 82%);
+  pointer-events: none;
+}
+.square .scp-fading-piece { z-index: 5; }

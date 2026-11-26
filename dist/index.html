@@ -6,13 +6,14 @@
   <meta name="description" content="한 화면에서 두 사람이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=death-holes">
+  <link rel="stylesheet" href="style.css?v=scp-mode">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
-  <script src="rules.js?v=death-holes" defer></script>
-  <script src="computer.js?v=death-holes" defer></script>
+  <script src="scp.js?v=scp-mode" defer></script>
+  <script src="rules.js?v=scp-mode" defer></script>
+  <script src="computer.js?v=scp-mode" defer></script>
   <script src="duel.js" defer></script>
-  <script src="game.js?v=death-holes" defer></script>
+  <script src="game.js?v=scp-mode" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -35,6 +36,7 @@
             <option value="pvp">9번 · PvP 모드</option>
             <option value="crafting">10번 · 제작 모드</option>
             <option value="holes">11번 · 죽음 구멍 모드</option>
+            <option value="scp">12번 · SCP 모드</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -51,6 +53,11 @@
   <main class="game-layout" aria-label="체스 대국">
     <section class="play-area" aria-label="체스판">
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
+      <div id="scp-tools" class="scp-tools" hidden>
+        <label for="scp-kind">SCP 선택</label>
+        <select id="scp-kind"></select>
+        <a id="scp-source" target="_blank" rel="noopener noreferrer">SCP 원문</a>
+      </div>
       <div id="craft-tools" class="craft-tools" hidden>
         <button type="button" id="open-recipes">100가지 조합표</button>
         <button type="button" id="craft-power" aria-pressed="false" hidden></button>

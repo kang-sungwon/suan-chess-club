@@ -8,6 +8,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const modePicker = get('game-mode');
 const opponentPicker = get('opponent');
 const modeNotice = get('mode-notice');
+const scpPicker = get('scp-kind');
 const undo = get('undo');
 const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
@@ -28,6 +29,7 @@ const drawReasons = {
   material: '체크메이트에 필요한 기물 부족',
   fifty: '50수 규칙',
   repetition: '같은 포지션 3회 반복',
+  'scp-draw': '두 킹이 동시에 SCP의 영향을 받았어요.',
 };
 const colorName = color => color === 'w' ? '백' : '흑';
 const colorClass = color => color === 'w' ? 'white' : 'black';
@@ -36,6 +38,8 @@ const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, 
 let game = new Chess();
 let mode = 'classic';
 let nextMode = mode;
+let scpChoice = '096';
+let nextScpChoice = scpChoice;
 let opponent = 'local';
 let nextOpponent = opponent;
 let computerTimer;
@@ -117,7 +121,7 @@ function renderBoard(moves, status) {
   const bites = new Set(last?.spiderTurns?.map(step => step.bitten));
   const caughtSpiders = new Set(last?.caughtSpiders);
   const fragment = document.createDocumentFragment();
-  const { board: position, turn, walls, falling, stunned, balls, spiders, portals } = game.position;
+  const { board: position, turn, walls, falling, stunned, balls, spiders, portals, scp } = game.position;
   board.classList.toggle('fog-board', mode === 'fog');
 
   for (let visual = 0; visual < 64; visual++) {
@@ -126,7 +130,10 @@ function renderBoard(moves, status) {
     const piece = fogged ? null : position[index];
     const recipe = game.position.crafted?.get(index);
     const hp = craftHp(game.position, index);
-    const stunTurns = piece && stunned?.get(index);
+    const frozen = scp?.frozen === index;
+    const stunTurns = piece && (stunned?.get(index) ?? (frozen ? 1 : null));
+    const scpHere = scp?.index === index;
+    const scpSpill = !scpHere && scp?.blocked.has(index);
     const blast = last?.blasts?.includes(index);
     const strike = last?.strike;
     const eliminated = strike?.killer === index || strike?.target === index;
@@ -167,6 +174,8 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('hole-square', Boolean(hole));
     squareButton.classList.toggle('hole-new', last?.hole === index);
     squareButton.classList.toggle('hole-risk', Boolean(risky));
+    squareButton.classList.toggle('scp-square', scpHere);
+    squareButton.classList.toggle('scp-affected', Boolean(last?.scpEffect?.cells.includes(index)));
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
     squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
     const description = [
@@ -174,6 +183,8 @@ function renderBoard(moves, status) {
       fogged && '안개 속',
       wall && '돌벽',
       hole && '구멍',
+      scpHere && 'SCP-' + scp.id,
+      scpSpill && 'SCP 웅덩이',
       blast && '지뢰 폭발',
       eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
@@ -187,7 +198,7 @@ function renderBoard(moves, status) {
       recipe && 'HP ' + hp + '/' + recipe.hp,
       fusions.has(index) && '합성 가능',
       powerTargets.has(index) && '능력 대상',
-      stunTurns && '기절 ' + stunTurns + '턴 남음',
+      stunTurns && (frozen ? 'SCP에 의해 다음 이동 정지' : '기절 ' + stunTurns + '턴 남음'),
       option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
       risky && '이동하면 구멍에 빠짐',
     ].filter(Boolean);
@@ -196,6 +207,12 @@ function renderBoard(moves, status) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
+    if (scpHere || scpSpill) {
+      const marker = element('span', scpHere ? 'scp-token' : 'scp-spill', scpHere ? ChessScp.catalog[scp.id].icon : undefined);
+      if (scpHere) marker.dataset.scp = scp.id;
+      marker.setAttribute('aria-hidden', 'true');
+      squareButton.append(marker);
+    }
     if (hole) {
       const pit = element('span', 'death-hole');
       pit.setAttribute('aria-hidden', 'true');
@@ -274,7 +291,7 @@ function updateText(id, value) {
 function renderStatus(status) {
   const { turn } = game.position;
   const winner = status.winner ?? opposite(turn);
-  const won = ['checkmate', 'mine', 'duel', 'hole'].includes(status.type);
+  const won = ['checkmate', 'mine', 'duel', 'hole', 'scp'].includes(status.type);
   const icon = get('turn-icon');
   icon.closest('.status-card').classList.toggle('alert', status.check || status.type !== 'active');
   icon.replaceChildren(pieceNode('k', won ? winner : turn));
@@ -284,6 +301,7 @@ function renderStatus(status) {
     const results = {
       mine: '지뢰 폭발', duel: '결투 패배로 킹을 지킬 수 없게 되었어요.',
       checkmate: '체크메이트', hole: '구멍 추락으로 킹을 지킬 수 없게 되었어요.',
+      scp: 'SCP의 영향으로 킹을 지킬 수 없게 되었어요.',
     };
     updateText('status-detail', results[status.type]);
   } else if (status.type !== 'active') {
@@ -309,6 +327,7 @@ function renderHistory() {
       const move = history[moveIndex];
       const event = [
         ['추락', move?.falls],
+        ['SCP', move?.scpEffect],
         ['타격', move?.hit],
         ['킬러', move?.strike],
         ['폭발', move?.blasts],
@@ -351,6 +370,8 @@ function renderModeNotice(status) {
   ].filter(Boolean).join(' ');
   const holeNews = last?.falls?.map(fall => describe(fall.piece) + ' · ' + name(fall.hole) + ' 구멍에 추락').join(' / ');
   const openedHole = last?.hole === undefined ? '' : name(last.hole) + '에 새 구멍';
+  const scp = game.position.scp;
+  const scpEffect = last?.scpEffect;
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -386,6 +407,9 @@ function renderModeNotice(status) {
       : '같은 편 기물 두 개를 순서대로 고르면 두 번째 칸에 새 기물이 생겨요. 킹은 재료에서 제외됩니다.',
     holes: [holeNews, openedHole].filter(Boolean).join(' · ')
       || '수를 두면 빈칸에 구멍이 생겨요. 구멍을 지나가거나 밟은 기물은 떨어집니다.',
+    scp: scpEffect
+      ? 'SCP-' + scpEffect.id + ' · ' + scpEffect.name + ' · ' + scpEffect.cells.map(name).join(', ')
+      : scp && 'SCP-' + scp.id + ' · ' + name(scp.index) + ' · ' + ChessScp.catalog[scp.id].description,
   };
   updateText('mode-notice', message[mode]);
 }
@@ -395,6 +419,8 @@ function render(changed = false) {
   const status = game.status(moves);
   renderBoard(status.type === 'active' ? moves : [], status);
   get('craft-tools').hidden = mode !== 'crafting';
+  get('scp-tools').hidden = mode !== 'scp';
+  if (mode === 'scp') get('scp-source').href = 'https://scp-wiki.wikidot.com/scp-' + scpChoice;
   const selectedRecipe = game.position.crafted?.get(selection);
   const last = game.history.at(-1);
   const recipe = selectedRecipe ?? last?.craft;
@@ -564,6 +590,29 @@ function animatePortal(move, reversed) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
+  if (move.scpEffect) {
+    if (reversed) return;
+    const effect = move.scpEffect;
+    const moved = effect.moves.find(event => event.from === to);
+    const destination = moved?.to ?? to;
+    if (!effect.removed.some(event => event.index === to) && squareAt(destination).querySelector('.piece')) {
+      slidePiece(from, destination);
+    }
+    for (const event of effect.moves) {
+      if (event !== moved) slidePiece(event.from, event.to);
+    }
+    for (const event of effect.removed) {
+      const ghost = pieceNode(event.piece);
+      ghost.classList.add('captured-piece', 'scp-fading-piece');
+      squareAt(event.index).append(ghost);
+      ghost.animate([
+        { transform: event.index === to ? moveTransform(from, to) : 'none', opacity: 1 },
+        { transform: 'scale(.24)', opacity: 0 },
+      ], { duration: 340, easing: 'ease-in' }).onfinish = () => ghost.remove();
+    }
+    animateBurst(game.position.scp.index, '.scp-token');
+    return;
+  }
   const fallen = new Set(move.falls?.map(fall => fall.from));
   for (const fall of move.falls ?? []) {
     if (reversed) {
@@ -734,7 +783,8 @@ function selectSquare(index) {
     play(selection, index);
   } else {
     const piece = position.board[index];
-    selection = index !== selection && piece && !position.stunned?.has(index) && colorOf(piece) === position.turn
+    selection = index !== selection && piece && !position.stunned?.has(index)
+      && position.scp?.frozen !== index && colorOf(piece) === position.turn
       ? index
       : null;
     render();
@@ -834,6 +884,8 @@ function reset() {
   modePicker.value = mode;
   opponent = nextOpponent;
   opponentPicker.value = opponent;
+  scpChoice = nextScpChoice;
+  scpPicker.value = scpChoice;
   game = new Chess(undefined, {
     walls: mode === 'walls',
     mines: mode === 'mines',
@@ -845,6 +897,7 @@ function reset() {
     pvp: mode === 'pvp',
     crafting: mode === 'crafting',
     holes: mode === 'holes',
+    scp: mode === 'scp' ? scpChoice : null,
   });
   perspective = 'w';
   selection = null;
@@ -853,13 +906,14 @@ function reset() {
   render(true);
   focusSquare(focusedSquare);
 }
-function requestNewGame(requestedMode = mode, requestedOpponent = opponent) {
+function requestNewGame(requestedMode = mode, requestedOpponent = opponent, requestedScp = scpChoice) {
   nextMode = requestedMode;
   nextOpponent = requestedOpponent;
+  nextScpChoice = requestedScp;
   if (!game.history.length) reset();
   else {
     clearTimeout(computerTimer);
-    const changed = mode !== nextMode || opponent !== nextOpponent;
+    const changed = mode !== nextMode || opponent !== nextOpponent || scpChoice !== nextScpChoice;
     updateText('restart-title', changed ? '설정을 바꾸고 새 게임을 시작할까요?' : '새 게임을 시작할까요?');
     restartDialog.returnValue = '';
     restartDialog.showModal();
@@ -875,6 +929,16 @@ opponentPicker.addEventListener('change', () => {
   opponentPicker.value = opponent;
   if (requestedOpponent !== opponent) requestNewGame(mode, requestedOpponent);
 });
+scpPicker.append(...ChessScp.ids.map(id => {
+  const option = element('option', '', 'SCP-' + id + ' · ' + ChessScp.catalog[id].name);
+  option.value = id;
+  return option;
+}));
+scpPicker.addEventListener('change', () => {
+  const requestedScp = scpPicker.value;
+  scpPicker.value = scpChoice;
+  if (requestedScp !== scpChoice) requestNewGame(mode, opponent, requestedScp);
+});
 get('restart').addEventListener('click', () => requestNewGame());
 restartDialog.addEventListener('close', () => {
   if (restartDialog.returnValue === 'restart') reset();
@@ -883,4 +947,5 @@ restartDialog.addEventListener('close', () => {
 
 modePicker.value = mode;
 opponentPicker.value = opponent;
+scpPicker.value = scpChoice;
 render(true);

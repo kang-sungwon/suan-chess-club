@@ -5,6 +5,7 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, legalPower
   const craftBase = { ...material, p: 145, l: 310, s: 315, m: 475, g: 485, c: 690 };
 
   function evaluate(position, side) {
+    if (position.scpLoss) return position.scpLoss === 'draw' ? 0 : position.scpLoss === side ? -50000 : 50000;
     if (position.holeLoss) return position.holeLoss === side ? -50000 : 50000;
     return position.board.reduce((score, piece, index) => {
       if (!piece) return score;
@@ -42,7 +43,8 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, legalPower
     }
     for (const { move, next } of candidates) {
       const replies = legalMoves(next);
-      if (!next.holeLoss && !replies.length && inCheck(next) && !legalFusions(next, undefined, 1).length && !legalPowers(next, undefined, 1).length) return move;
+      if (!next.holeLoss && !next.scpLoss && !replies.length && inCheck(next)
+        && !legalFusions(next, undefined, 1).length && !legalPowers(next, undefined, 1).length) return move;
       const after = evaluate(next, side);
       const replyScore = replies.length
         ? replies.reduce((lowest, reply) => Math.min(lowest, evaluate(previewMove(next, reply), side)), Infinity)
