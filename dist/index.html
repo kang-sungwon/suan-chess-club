@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="한 화면에서 두 사람이 즐기는 한국어 체스 게임">
+  <meta name="description" content="한 화면에서 최대 네 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=scp-mode">
+  <link rel="stylesheet" href="style.css?v=chaos-party">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
-  <script src="scp.js?v=scp-mode" defer></script>
-  <script src="rules.js?v=scp-mode" defer></script>
-  <script src="computer.js?v=scp-mode" defer></script>
+  <script src="scp.js?v=chaos-party" defer></script>
+  <script src="rules.js?v=chaos-party" defer></script>
+  <script src="computer.js?v=chaos-party" defer></script>
+  <script src="multiplayer.js?v=chaos-party" defer></script>
   <script src="duel.js" defer></script>
-  <script src="game.js?v=scp-mode" defer></script>
+  <script src="game.js?v=chaos-party" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -37,6 +38,9 @@
             <option value="crafting">10번 · 제작 모드</option>
             <option value="holes">11번 · 죽음 구멍 모드</option>
             <option value="scp">12번 · SCP 모드</option>
+            <option value="chaos">13번 · 막장 모드</option>
+            <option value="three">14번 · 3인 모드</option>
+            <option value="four">15번 · 4인 모드</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -54,15 +58,20 @@
     <section class="play-area" aria-label="체스판">
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
       <div id="scp-tools" class="scp-tools" hidden>
-        <label for="scp-kind">SCP 선택</label>
-        <select id="scp-kind"></select>
-        <a id="scp-source" target="_blank" rel="noopener noreferrer">SCP 원문</a>
+        <div id="scp-preview" class="scp-preview"></div>
+        <div class="scp-settings">
+          <label for="scp-kind">SCP 선택</label>
+          <select id="scp-kind"></select>
+          <p id="scp-description"></p>
+          <a id="scp-source" target="_blank" rel="noopener noreferrer">SCP 원문</a>
+        </div>
       </div>
       <div id="craft-tools" class="craft-tools" hidden>
         <button type="button" id="open-recipes">100가지 조합표</button>
         <button type="button" id="craft-power" aria-pressed="false" hidden></button>
         <p id="craft-detail" hidden></p>
       </div>
+      <div id="party-players" class="party-players" aria-label="참가자" hidden></div>
       <div class="player" id="top-player"></div>
       <div class="board-frame">
         <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>
@@ -84,7 +93,7 @@
           <h2 id="history-title">기보</h2>
           <span id="move-count">0수</span>
         </div>
-        <div class="history-columns" aria-hidden="true"><span>수</span><span>백</span><span>흑</span></div>
+        <div id="history-columns" class="history-columns" aria-hidden="true"><span>수</span><span>백</span><span>흑</span></div>
         <div class="history-scroll" id="history-scroll" tabindex="0" aria-label="기록된 수">
           <p class="history-empty" id="history-empty">아직 둔 수가 없습니다.</p>
           <ol class="history-list" id="history-list"></ol>

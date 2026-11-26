@@ -714,3 +714,60 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
   pointer-events: none;
 }
 .square .scp-fading-piece { z-index: 5; }
+
+.scp-tools {
+  align-items: stretch;
+  padding: 9px;
+  border: 1px solid #5a414b;
+  border-radius: 9px;
+  background: #292329;
+}
+.scp-preview, .square .scp-token {
+  background-image: url('assets/scp-portraits.jpg');
+  background-size: 400% 300%;
+  background-repeat: no-repeat;
+}
+.scp-preview {
+  flex: 0 0 88px;
+  align-self: flex-start;
+  aspect-ratio: 1;
+  border: 1px solid #886267;
+  border-radius: 6px;
+}
+.scp-settings { flex: 1 1 170px; align-content: center; line-height: 1.4; }
+.scp-settings select { max-width: 100%; }
+.scp-settings p { margin: 5px 0; color: #f2e4dc; font-size: .86rem; }
+.square .scp-token { position: absolute; inset: 9%; width: auto; z-index: 2; border-radius: 18%; }
+.square.scp-danger { box-shadow: inset 0 0 0 3px #d84355; }
+.square.scp-danger.selected { box-shadow: inset 0 0 0 2px #d84355, inset 0 0 0 5px #f0c850; }
+
+.board.party-board {
+  grid-template: repeat(var(--columns), minmax(0, 1fr)) / repeat(var(--columns), minmax(0, 1fr));
+  background: #1c2921;
+}
+.party-corner { background: repeating-linear-gradient(135deg, #27382d 0 6px, #223128 6px 12px); }
+.party-board .square .piece { font-size: calc(61cqw / var(--columns)); }
+.party-board .coord { font-size: clamp(.45rem, 1.75cqw, .65rem); }
+.piece.red { color: #ad202f; -webkit-text-stroke: .7px #ffd6b3; text-shadow: 0 1px 2px #632421; }
+.piece.blue { color: #145ca1; -webkit-text-stroke: .7px #d9f6ff; text-shadow: 0 1px 2px #15395a; }
+.party-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+.party-player {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid #506353;
+  background: #27372c;
+  font-size: .82rem;
+}
+.party-player .piece { font-size: 1.4rem; }
+.party-player.current { border-color: var(--gold); background: #374631; }
+.party-player.eliminated { opacity: .6; }

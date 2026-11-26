@@ -735,9 +735,9 @@ test('SCP-173 stops a nearby piece for the next turn', () => {
   assert.equal(game.position.scp.frozen, null);
 });
 
-test('the ten SCP choices produce different effects', () => {
+test('the original SCP choices produce different effects', () => {
   const { catalog } = require('../dist/scp.js');
-  assert.equal(Object.keys(catalog).length, 10);
+  assert.equal(Object.keys(catalog).length, 12);
   const cases = [
     ['106', '7k/8/3p4/8/8/8/P7/7K w - - 0 1', [['a2','a3']], game => game.position.board[square('d5')] === 'p'],
     ['999', '7k/8/8/8/4P3/8/8/R6K w - - 0 1', [['a1','a2']], game => game.position.board[square('f4')] === 'P'],

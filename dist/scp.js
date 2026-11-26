@@ -12,6 +12,8 @@ const ChessScp = (() => {
     ['500', '폰 되살리기', '✿', '방금 잡힌 폰을 빈 시작 칸에 되살립니다.'],
     ['860', '공간 이동', '◈', '바로 옆 기물 하나를 4번째 줄의 다른 빈칸으로 옮깁니다.'],
     ['682', '포식', '⬟', '매 세 번째 수에 주변에서 가장 강한 기물 하나를 제거합니다.', 3],
+    ['701', '저주받은 연극', '☾', '매 세 번째 수에 같은 줄과 열의 기물을 양쪽 모두 한 차례씩 마비시킵니다.', 3],
+    ['001', '주홍 왕', '♛', '네 수마다 예고한 5×5 범위의 기물을 킹까지 모두 제거합니다.', 4],
   ];
   const ids = entries.map(([id]) => id);
   const catalog = Object.fromEntries(entries.map(([id, name, icon, description, interval]) =>
@@ -31,8 +33,18 @@ const ChessScp = (() => {
     return index === undefined ? null : { id, index, ply: 0, blocked: new Set([index]), frozen: null };
   }
 
-  function nextTurn(scp) {
-    return { ...scp, ply: scp.ply + 1, blocked: new Set([scp.index]), frozen: null };
+  function nextTurn(scp, board, mover) {
+    const ply = scp.ply + 1;
+    const next = { ...scp, ply, blocked: new Set([scp.index]), frozen: null };
+    if (scp.id === '001') {
+      next.danger = ply % 4 === 3
+        ? Array.from({ length: 64 }, (_, index) => index).filter(index => index !== scp.index && gap(index, scp.index) <= 2)
+        : [];
+    }
+    if (scp.paralyzed) {
+      next.paralyzed = new Set([...scp.paralyzed].filter(index => board?.[index] && side(board[index]) !== mover));
+    }
+    return next;
   }
 
   function act(position, { mover, captured, capturedAt, random, canAttack }) {
@@ -42,7 +54,7 @@ const ChessScp = (() => {
     if (ply % entry.interval !== 0) return null;
 
     const event = { id, name: entry.name, cells: [], removed: [], moves: [] };
-    const empty = square => !board[square] && !scp.blocked.has(square);
+    const empty = square => !board[square] && !scp.blocked.has(square) && !position.walls?.has(square) && !position.holes?.has(square) && !position.craftWalls?.has(square);
     const order = (a, b) => gap(a, index) - gap(b, index) || a - b;
     const choose = values => values[Math.floor(random() * values.length)];
     const targets = (range, accept) => [...board.keys()]
@@ -69,6 +81,14 @@ const ChessScp = (() => {
     if (id === '096') {
       const threats = [...board.keys()].filter(square => board[square] && canAttack(square, index));
       for (const threat of threats) remove(threat);
+    } else if (id === '001') {
+      for (const square of board.keys()) {
+        if (board[square] && gap(square, index) <= 2) remove(square);
+      }
+    } else if (id === '701') {
+      const aisle = [...board.keys()].filter(square => board[square] && (file(square) === file(index) || row(square) === row(index)));
+      scp.paralyzed = new Set(aisle);
+      event.cells.push(...aisle);
     } else if (id === '173') {
       const target = targets(2, enemy)[0];
       if (target !== undefined) {

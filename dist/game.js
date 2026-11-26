@@ -31,8 +31,8 @@ const drawReasons = {
   repetition: '같은 포지션 3회 반복',
   'scp-draw': '두 킹이 동시에 SCP의 영향을 받았어요.',
 };
-const colorName = color => color === 'w' ? '백' : '흑';
-const colorClass = color => color === 'w' ? 'white' : 'black';
+const colorName = color => ({ w: '백', b: '흑', r: '적', u: '청' })[color];
+const colorClass = color => ({ w: 'white', b: 'black', r: 'red', u: 'blue' })[color];
 const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, colorOf });
 
 let game = new Chess();
@@ -49,12 +49,16 @@ let usingPower = false;
 let focusedSquare = 52;
 let pendingPromotion = null;
 
+const isParty = () => game instanceof ChessMultiplayer.MultiChess;
+const hasFog = () => mode === 'fog' || mode === 'chaos';
+const hasScp = () => mode === 'scp' || mode === 'chaos';
+
 function computerTurn() {
-  return opponent === 'ai' && game.position.turn === 'b';
+  return opponent === 'ai' && game.position.turn !== 'w';
 }
 
 function fogCovers(index) {
-  return mode === 'fog' && index >= 24 && index < 40;
+  return hasFog() && index >= 24 && index < 40;
 }
 
 function element(tag, className, value) {
@@ -78,6 +82,105 @@ function pieceNode(piece, color = colorOf(piece), recipe = null) {
 
 function describe(piece, recipe = null) {
   return colorName(colorOf(piece)) + ' ' + (recipe?.name ?? pieceInfo[piece.toLowerCase()][1]);
+}
+
+function configureScpPortrait(node, id) {
+  const index = ChessScp.ids.indexOf(id);
+  node.style.backgroundPosition = (index % 4) * 100 / 3 + '% ' + Math.floor(index / 4) * 50 + '%';
+}
+
+function updateScpPanel() {
+  const preview = get('scp-preview');
+  configureScpPortrait(preview, scpChoice);
+  preview.setAttribute('role', 'img');
+  preview.setAttribute('aria-label', 'SCP-' + scpChoice + ' 실사풍 삽화');
+  get('scp-source').href = 'https://scp-wiki.wikidot.com/' + (scpChoice === '001' ? 'tuftos-proposal' : 'scp-' + scpChoice);
+  updateText('scp-description', ChessScp.catalog[scpChoice].description);
+}
+
+function partyLabel(side) {
+  return colorName(side) + (opponent === 'ai' && side !== 'w' ? ' AI' : '');
+}
+
+function renderParty() {
+  const { size, position, history } = game;
+  const status = game.status();
+  const active = status.type === 'active';
+  const options = new Set(active && selection !== null ? game.moves(selection).map(move => move.to) : []);
+  const last = history.at(-1);
+  const wasFocused = board.contains(document.activeElement);
+  const cells = document.createDocumentFragment();
+  board.classList.add('party-board');
+  board.classList.remove('fog-board');
+  board.style.setProperty('--columns', size);
+
+  for (let visual = 0; visual < size ** 2; visual++) {
+    const index = perspective === 'w' ? visual : size ** 2 - 1 - visual;
+    const y = Math.floor(index / size);
+    const x = index % size;
+    if (game.cell(y, x) === -1) {
+      const corner = element('span', 'party-corner');
+      corner.setAttribute('aria-hidden', 'true');
+      cells.append(corner);
+      continue;
+    }
+    const unit = position.board[index];
+    const coordinate = game.name(index);
+    const tile = element('button', 'square');
+    tile.type = 'button';
+    tile.dataset.index = index;
+    tile.dataset.square = coordinate;
+    tile.tabIndex = index === focusedSquare ? 0 : -1;
+    tile.classList.toggle('dark', (x + y) % 2 === 1);
+    tile.classList.toggle('selected', index === selection);
+    tile.classList.toggle('last', last?.from === index || last?.to === index);
+    tile.classList.toggle('reachable', options.has(index));
+    tile.classList.toggle('capture', options.has(index) && Boolean(unit));
+    tile.setAttribute('aria-label', [coordinate, unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1], options.has(index) && '이동 가능'].filter(Boolean).join(' '));
+    if (unit?.side === position.turn && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
+    if (unit) tile.append(pieceNode(unit.kind, unit.side));
+    const visualRow = Math.floor(visual / size);
+    const visualFile = visual % size;
+    const edge = visualRow < game.corner || visualRow >= size - game.corner ? game.corner : 0;
+    if (visualFile === edge) tile.append(element('span', 'coord rank', coordinate.slice(1)));
+    const fileEdge = visualFile < game.corner || visualFile >= size - game.corner ? game.corner : 0;
+    if (visualRow === size - 1 - fileEdge) tile.append(element('span', 'coord file', coordinate[0]));
+    cells.append(tile);
+  }
+  board.replaceChildren(cells);
+  if (wasFocused) focusSquare(focusedSquare);
+
+  get('party-players').replaceChildren(...game.sides.map(side => {
+    const alive = position.alive.includes(side);
+    const current = active && position.turn === side;
+    const chip = element('span', 'party-player');
+    chip.classList.toggle('current', current);
+    chip.classList.toggle('eliminated', !alive);
+    if (current) chip.setAttribute('aria-current', 'true');
+    chip.append(pieceNode('k', side), element('span', '', partyLabel(side) + (alive ? '' : ' · 탈락')));
+    return chip;
+  }));
+
+  const turn = status.winner ?? position.turn;
+  get('turn-icon').replaceChildren(pieceNode('k', turn));
+  get('turn-icon').closest('.status-card').classList.toggle('alert', !active);
+  updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
+  updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? 'AI가 수를 고르고 있어요.' : '기물을 선택해 수를 두세요.');
+  updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
+  const columns = get('history-columns');
+  columns.replaceChildren(element('span', '', '수'), element('span', '', '참가자'), element('span', '', '이동'));
+  const list = get('history-list');
+  list.replaceChildren(...history.map((move, index) => {
+    const row = element('li');
+    const detail = move.san + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
+    row.append(element('span', '', String(index + 1)), element('span', '', partyLabel(move.before.turn)),
+      element('span', index === history.length - 1 ? 'recent' : '', detail));
+    return row;
+  }));
+  get('history-empty').hidden = history.length > 0;
+  get('history-scroll').scrollTop = get('history-scroll').scrollHeight;
+  updateText('move-count', history.length + '수');
+  undo.disabled = !history.length;
 }
 
 function renderPlayer(id, color, status) {
@@ -122,18 +225,19 @@ function renderBoard(moves, status) {
   const caughtSpiders = new Set(last?.caughtSpiders);
   const fragment = document.createDocumentFragment();
   const { board: position, turn, walls, falling, stunned, balls, spiders, portals, scp } = game.position;
-  board.classList.toggle('fog-board', mode === 'fog');
+  board.classList.toggle('fog-board', hasFog());
 
   for (let visual = 0; visual < 64; visual++) {
     const index = perspective === 'w' ? visual : 63 - visual;
     const fogged = fogCovers(index);
     const piece = fogged ? null : position[index];
-    const recipe = game.position.crafted?.get(index);
+    const recipe = !fogged ? game.position.crafted?.get(index) : null;
     const hp = craftHp(game.position, index);
-    const frozen = scp?.frozen === index;
+    const frozen = scp?.frozen === index || scp?.paralyzed?.has(index);
     const stunTurns = piece && (stunned?.get(index) ?? (frozen ? 1 : null));
     const scpHere = scp?.index === index;
     const scpSpill = !scpHere && scp?.blocked.has(index);
+    const scpDanger = status.type === 'active' && scp?.danger?.includes(index);
     const blast = last?.blasts?.includes(index);
     const strike = last?.strike;
     const eliminated = strike?.killer === index || strike?.target === index;
@@ -175,6 +279,7 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('hole-new', last?.hole === index);
     squareButton.classList.toggle('hole-risk', Boolean(risky));
     squareButton.classList.toggle('scp-square', scpHere);
+    squareButton.classList.toggle('scp-danger', Boolean(scpDanger));
     squareButton.classList.toggle('scp-affected', Boolean(last?.scpEffect?.cells.includes(index)));
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
     squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
@@ -185,6 +290,7 @@ function renderBoard(moves, status) {
       hole && '구멍',
       scpHere && 'SCP-' + scp.id,
       scpSpill && 'SCP 웅덩이',
+      scpDanger && '주홍 왕 공격 예고',
       blast && '지뢰 폭발',
       eliminated && (index === strike.killer ? '사라진 킬러' : '제거된 기물'),
       ballIndex >= 0 && (ballIndex === 0 ? '파란 당구공' : '빨간 당구공'),
@@ -208,8 +314,11 @@ function renderBoard(moves, status) {
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
     if (scpHere || scpSpill) {
-      const marker = element('span', scpHere ? 'scp-token' : 'scp-spill', scpHere ? ChessScp.catalog[scp.id].icon : undefined);
-      if (scpHere) marker.dataset.scp = scp.id;
+      const marker = element('span', scpHere ? 'scp-token' : 'scp-spill');
+      if (scpHere) {
+        marker.dataset.scp = scp.id;
+        configureScpPortrait(marker, scp.id);
+      }
       marker.setAttribute('aria-hidden', 'true');
       squareButton.append(marker);
     }
@@ -320,6 +429,7 @@ function renderHistory() {
   const { history } = game;
   const list = get('history-list');
   const rows = [];
+  get('history-columns').replaceChildren(...['수', '백', '흑'].map(label => element('span', '', label)));
   for (let index = 0; index < history.length; index += 2) {
     const row = element('li');
     row.append(element('span', '', String(index / 2 + 1)));
@@ -372,6 +482,22 @@ function renderModeNotice(status) {
   const openedHole = last?.hole === undefined ? '' : name(last.hole) + '에 새 구멍';
   const scp = game.position.scp;
   const scpEffect = last?.scpEffect;
+  const scpAlert = status.type === 'active' && scp?.danger?.length
+    ? '경고! 다음 수에 주홍 왕이 붉게 표시된 칸의 기물을 모두 제거해요.' : '';
+  const events = [
+    falling?.size && '낙석 경고 ' + falling.size + '곳',
+    mines?.size && '숨은 지뢰 ' + mines.size + '개',
+    spiders?.length && '거미 ' + spiders.length + '마리',
+    holeNews, openedHole, spiderNews,
+    last?.blasts?.length && '지뢰 폭발',
+    last?.duel && '결투 ' + (last.duel === 'attacker' ? '공격 측 승리' : '방어 측 승리'),
+    last?.craft && '제작 ' + last.craft.name,
+    strike && '비밀 킬러 발동',
+    portal && '순간이동 ' + name(portal.from) + ' → ' + name(portal.to),
+    reinforcement && '폰 지원군 도착',
+    pushes.length && '당구공 밀기 ' + pushes.length + '회',
+    scpEffect && 'SCP-' + scpEffect.id + ' ' + scpEffect.name,
+  ].filter(Boolean);
   const message = {
     fog: '4·5번째 줄의 기물은 안개에 가려집니다. 안개 속에서도 수를 둘 수 있어요.',
     walls: '낙석 경고 ' + falling?.size + '곳 · 돌에 맞은 기물은 자기 차례 두 번 동안 기절합니다.',
@@ -407,20 +533,35 @@ function renderModeNotice(status) {
       : '같은 편 기물 두 개를 순서대로 고르면 두 번째 칸에 새 기물이 생겨요. 킹은 재료에서 제외됩니다.',
     holes: [holeNews, openedHole].filter(Boolean).join(' · ')
       || '수를 두면 빈칸에 구멍이 생겨요. 구멍을 지나가거나 밟은 기물은 떨어집니다.',
-    scp: scpEffect
+    chaos: [
+      '안개, 낙석, 지뢰, 당구공, 킬러, 거미, 포털, 지원군, 결투, 제작, 구멍, SCP가 함께 작동해요.',
+      scpAlert, events.join(' · '),
+    ].filter(Boolean).join(' '),
+    scp: scpAlert || (scpEffect
       ? 'SCP-' + scpEffect.id + ' · ' + scpEffect.name + ' · ' + scpEffect.cells.map(name).join(', ')
-      : scp && 'SCP-' + scp.id + ' · ' + name(scp.index) + ' · ' + ChessScp.catalog[scp.id].description,
+      : scp && 'SCP-' + scp.id + ' · ' + name(scp.index) + ' · ' + ChessScp.catalog[scp.id].description),
   };
   updateText('mode-notice', message[mode]);
 }
 
 function render(changed = false) {
+  const party = isParty();
+  get('party-players').hidden = !party;
+  get('top-player').hidden = party;
+  get('bottom-player').hidden = party;
+  get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos';
+  get('scp-tools').hidden = !hasScp();
+  if (hasScp()) updateScpPanel();
+  modeNotice.hidden = mode === 'classic';
+  if (party) {
+    renderParty();
+    return;
+  }
+  board.classList.remove('party-board');
+  board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
   renderBoard(status.type === 'active' ? moves : [], status);
-  get('craft-tools').hidden = mode !== 'crafting';
-  get('scp-tools').hidden = mode !== 'scp';
-  if (mode === 'scp') get('scp-source').href = 'https://scp-wiki.wikidot.com/scp-' + scpChoice;
   const selectedRecipe = game.position.crafted?.get(selection);
   const last = game.history.at(-1);
   const recipe = selectedRecipe ?? last?.craft;
@@ -453,25 +594,28 @@ function focusSquare(index) {
   const target = squareAt(index);
   const previous = board.querySelector('[tabindex="0"]');
   if (previous) previous.tabIndex = -1;
+  if (!target) return;
   target.tabIndex = 0;
   target.focus({ preventScroll: true });
 }
 
 function moveTransform(from, to) {
   const direction = perspective === 'w' ? 1 : -1;
-  const columns = (from % 8 - to % 8) * direction;
-  const rows = (Math.floor(from / 8) - Math.floor(to / 8)) * direction;
-  return 'translate(' + columns * 12.5 + 'cqw, ' + rows * 12.5 + 'cqw)';
+  const size = isParty() ? game.size : 8;
+  const columns = (from % size - to % size) * direction;
+  const rows = (Math.floor(from / size) - Math.floor(to / size)) * direction;
+  return 'translate(' + columns * 100 / size + 'cqw, ' + rows * 100 / size + 'cqw)';
 }
 
 function animatePiece(piece, frames, options) {
+  if (!piece) return;
   piece.classList.add('in-motion');
   const slide = piece.animate(frames, options);
   slide.onfinish = () => piece.classList.remove('in-motion');
 }
 
 function slidePiece(from, to) {
-  const piece = squareAt(to).querySelector('.piece');
+  const piece = squareAt(to)?.querySelector('.piece');
   animatePiece(piece, [{ transform: moveTransform(from, to) }, { transform: 'none' }], {
     duration: 240,
     easing: 'cubic-bezier(.2, .65, .35, 1)',
@@ -590,8 +734,7 @@ function animatePortal(move, reversed) {
 function animateMove(move, reversed = false) {
   if (reducedMotion.matches) return;
   const { from, to, rookFrom, rookTo, captured, capturedAt = to, blasts = [], strike, spiderTurns } = move;
-  if (move.scpEffect) {
-    if (reversed) return;
+  if (move.scpEffect && !reversed) {
     const effect = move.scpEffect;
     const moved = effect.moves.find(event => event.from === to);
     const destination = moved?.to ?? to;
@@ -611,7 +754,7 @@ function animateMove(move, reversed = false) {
       ], { duration: 340, easing: 'ease-in' }).onfinish = () => ghost.remove();
     }
     animateBurst(game.position.scp.index, '.scp-token');
-    return;
+    if (mode !== 'chaos') return;
   }
   const fallen = new Set(move.falls?.map(fall => fall.from));
   for (const fall of move.falls ?? []) {
@@ -686,12 +829,12 @@ function animateMove(move, reversed = false) {
     );
     fade.onfinish = () => ghost.remove();
   }
-  if (mode === 'walls' && !reversed) {
+  if (move.before.falling && !reversed) {
     animateRocks(move.before.falling);
   }
   if (spiderTurns) animateSpiders(spiderTurns, reversed);
   if (!reversed && move.reinforcement) {
-    squareAt(move.reinforcement.to).querySelector('.piece').animate(
+    squareAt(move.reinforcement.to).querySelector('.piece')?.animate(
       [{ opacity: 0, transform: 'translateY(25%) scale(.75)' }, { opacity: 1, transform: 'none' }],
       { delay: 180, duration: 240, easing: 'ease-out', fill: 'backwards' }
     );
@@ -712,11 +855,15 @@ function animateMove(move, reversed = false) {
 }
 
 function play(from, to, promotion, duelWinner) {
-  if (mode === 'pvp' && !duelWinner) {
+  if (isParty()) {
+    finishMove(game.play(from, to, promotion));
+    return;
+  }
+  if (game.pvp && !duelWinner) {
     const position = game.position;
     const option = legalMoves(position, from).find(candidate => candidate.to === to && candidate.promotion === promotion);
     const defender = option && position.board[option.capturedAt ?? to];
-    if (defender) {
+    if (defender && !holeFalls(position, option).some(fall => fall.from === from)) {
       startDuel(position.board[from], defender, winner => play(from, to, promotion, winner), opponent === 'ai');
       return;
     }
@@ -732,7 +879,9 @@ function finishMove(move) {
   selection = null;
   usingPower = false;
   render(true);
-  animateMove(move);
+  if (isParty()) {
+    if (!reducedMotion.matches) slidePiece(move.from, move.to);
+  } else animateMove(move);
   scheduleComputer();
 }
 
@@ -742,7 +891,7 @@ function scheduleComputer() {
   const current = game;
   computerTimer = setTimeout(() => {
     if (current !== game || !computerTurn() || restartDialog.open) return;
-    const move = ChessComputer.chooseMove(game.position);
+    const move = isParty() ? game.choose() : ChessComputer.chooseMove(game.position);
     if (move?.power) finishMove(game.power(move.from, move.to));
     else if (move?.fuse) finishMove(game.fuse(move.from, move.to));
     else if (move) play(move.from, move.to, move.promotion);
@@ -765,6 +914,16 @@ function openPromotion(from, to, options) {
 function selectSquare(index) {
   const { position } = game;
   if (computerTurn() || game.status().type !== 'active') return;
+  if (isParty()) {
+    const options = selection === null ? [] : game.moves(selection).filter(move => move.to === index);
+    if (options[0]?.promotion) openPromotion(selection, index, options);
+    else if (options.length) play(selection, index);
+    else {
+      selection = position.board[index]?.side === position.turn && selection !== index ? index : null;
+      render();
+    }
+    return;
+  }
   if (usingPower) {
     finishMove(game.power(selection, index));
     return;
@@ -784,7 +943,7 @@ function selectSquare(index) {
   } else {
     const piece = position.board[index];
     selection = index !== selection && piece && !position.stunned?.has(index)
-      && position.scp?.frozen !== index && colorOf(piece) === position.turn
+      && position.scp?.frozen !== index && !position.scp?.paralyzed?.has(index) && colorOf(piece) === position.turn
       ? index
       : null;
     render();
@@ -799,19 +958,27 @@ board.addEventListener('click', event => {
 });
 
 board.addEventListener('keydown', event => {
-  const directions = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 };
-  const delta = directions[event.key];
+  const size = isParty() ? game.size : 8;
+  const directions = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  const direction = directions[event.key];
   if (event.key === 'Escape' && selection !== null) {
     if (usingPower) usingPower = false;
     else selection = null;
     render();
   }
-  if (delta === undefined) return;
+  if (!direction) return;
   event.preventDefault();
-  const visual = perspective === 'w' ? focusedSquare : 63 - focusedSquare;
-  const next = visual + delta;
-  if (next < 0 || next >= 64 || (Math.abs(delta) === 1 && Math.floor(next / 8) !== Math.floor(visual / 8))) return;
-  focusSquare(perspective === 'w' ? next : 63 - next);
+  const last = size ** 2 - 1;
+  const visual = perspective === 'w' ? focusedSquare : last - focusedSquare;
+  let y = Math.floor(visual / size);
+  let x = visual % size;
+  do {
+    y += direction[0];
+    x += direction[1];
+    if (y < 0 || y >= size || x < 0 || x >= size) return;
+  } while (isParty() && game.cell(y, x) === -1);
+  const next = y * size + x;
+  focusSquare(perspective === 'w' ? next : last - next);
 });
 
 get('promotion-options').addEventListener('click', event => {
@@ -829,12 +996,17 @@ undo.addEventListener('click', () => {
   const move = game.history.at(-1);
   if (!game.undo()) return;
   clearTimeout(computerTimer);
-  const paired = computerTurn() && game.history.length > 0;
-  if (paired) game.undo();
+  let paired = false;
+  while (computerTurn() && game.history.length > 0) {
+    game.undo();
+    paired = true;
+  }
   selection = null;
   usingPower = false;
   render(true);
-  if (!paired) animateMove(move, true);
+  if (isParty()) {
+    if (!paired && !reducedMotion.matches) slidePiece(move.to, move.from);
+  } else if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
   scheduleComputer();
 });
@@ -886,7 +1058,10 @@ function reset() {
   opponentPicker.value = opponent;
   scpChoice = nextScpChoice;
   scpPicker.value = scpChoice;
-  game = new Chess(undefined, {
+  const count = mode === 'three' ? 3 : mode === 'four' ? 4 : 2;
+  opponentPicker.options[0].textContent = count + '인 대전';
+  game = count > 2 ? new ChessMultiplayer.MultiChess(count) : new Chess(undefined, {
+    chaos: mode === 'chaos',
     walls: mode === 'walls',
     mines: mode === 'mines',
     billiards: mode === 'billiards',
@@ -897,12 +1072,12 @@ function reset() {
     pvp: mode === 'pvp',
     crafting: mode === 'crafting',
     holes: mode === 'holes',
-    scp: mode === 'scp' ? scpChoice : null,
+    scp: hasScp() ? scpChoice : null,
   });
   perspective = 'w';
   selection = null;
   usingPower = false;
-  focusedSquare = 52;
+  focusedSquare = isParty() ? game.size * (game.size - 2) + Math.floor(game.size / 2) : 52;
   render(true);
   focusSquare(focusedSquare);
 }
