@@ -771,3 +771,12 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .party-player .piece { font-size: 1.4rem; }
 .party-player.current { border-color: var(--gold); background: #374631; }
 .party-player.eliminated { opacity: .6; }
+
+.spectator-controls {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.spectator-controls button { padding-inline: 12px; }
+#duel-pause { padding-inline: 12px; }

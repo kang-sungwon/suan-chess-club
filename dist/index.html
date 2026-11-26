@@ -6,15 +6,15 @@
   <meta name="description" content="한 화면에서 최대 네 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=chaos-party">
+  <link rel="stylesheet" href="style.css?v=ai-spectator">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
-  <script src="scp.js?v=chaos-party" defer></script>
-  <script src="rules.js?v=chaos-party" defer></script>
-  <script src="computer.js?v=chaos-party" defer></script>
-  <script src="multiplayer.js?v=chaos-party" defer></script>
-  <script src="duel.js" defer></script>
-  <script src="game.js?v=chaos-party" defer></script>
+  <script src="scp.js?v=ai-spectator" defer></script>
+  <script src="rules.js?v=ai-spectator" defer></script>
+  <script src="computer.js?v=ai-spectator" defer></script>
+  <script src="multiplayer.js?v=ai-spectator" defer></script>
+  <script src="duel.js?v=ai-spectator" defer></script>
+  <script src="game.js?v=ai-spectator" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -48,6 +48,7 @@
           <select id="opponent">
             <option value="local">2인 대전</option>
             <option value="ai">AI 대전</option>
+            <option value="spectate">AI끼리 대결 · 관람</option>
           </select>
         </label>
       </div>
@@ -72,6 +73,10 @@
         <p id="craft-detail" hidden></p>
       </div>
       <div id="party-players" class="party-players" aria-label="참가자" hidden></div>
+      <div id="spectator-controls" class="spectator-controls" role="group" aria-label="AI 대결 관람 조작" hidden>
+        <button type="button" id="spectator-toggle">일시정지</button>
+        <button type="button" id="spectator-step" disabled>한 수 보기</button>
+      </div>
       <div class="player" id="top-player"></div>
       <div class="board-frame">
         <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>
@@ -143,6 +148,7 @@
       <div class="duel-actor" aria-hidden="true"></div>
     </div>
     <p id="duel-prompt" class="duel-prompt" role="status"></p>
+    <button type="button" id="duel-pause" hidden>결투 일시정지</button>
     <button type="button" id="duel-next" class="primary" hidden>체스판으로 돌아가기</button>
     <p class="duel-rules">시간이 끝나면 체력이 더 많이 남은 쪽이 이겨요. 체력이 같으면 방어 측이 승리합니다.</p>
   </dialog>

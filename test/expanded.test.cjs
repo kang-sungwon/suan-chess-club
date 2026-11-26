@@ -98,3 +98,12 @@ test('the defender winning a chaos duel still advances the hazards without using
   assert.equal(game.position.scp.ply, 1);
   assert.equal(game.position.holes.size, 1);
 });
+
+test('spectator matches assign every seat to AI, including White and party colors', () => {
+  const { controlsSide } = require('../dist/computer');
+  for (const side of ['w', 'b', 'r', 'u']) {
+    assert.equal(controlsSide('spectate', side), true);
+    assert.equal(controlsSide('ai', side), side !== 'w');
+    assert.equal(controlsSide('local', side), false);
+  }
+});

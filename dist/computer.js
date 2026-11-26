@@ -58,7 +58,11 @@ const ChessComputer = (({ colorOf, inCheck, legalMoves, legalFusions, legalPower
     return best;
   }
 
-  return { chooseMove };
+  function controlsSide(opponent, side) {
+    return opponent === 'spectate' || (opponent === 'ai' && side !== 'w');
+  }
+
+  return { chooseMove, controlsSide };
 })(typeof module === 'undefined' ? ChessRules : require('./rules.js'));
 
 if (typeof module !== 'undefined') module.exports = ChessComputer;

@@ -10,6 +10,8 @@ const opponentPicker = get('opponent');
 const modeNotice = get('mode-notice');
 const scpPicker = get('scp-kind');
 const undo = get('undo');
+const spectatorToggle = get('spectator-toggle');
+const spectatorStep = get('spectator-step');
 const promotionDialog = get('promotion-dialog');
 const restartDialog = get('restart-dialog');
 const recipeDialog = get('recipe-dialog');
@@ -43,6 +45,7 @@ let nextScpChoice = scpChoice;
 let opponent = 'local';
 let nextOpponent = opponent;
 let computerTimer;
+let spectatorPaused = false;
 let perspective = 'w';
 let selection = null;
 let usingPower = false;
@@ -53,8 +56,11 @@ const isParty = () => game instanceof ChessMultiplayer.MultiChess;
 const hasFog = () => mode === 'fog' || mode === 'chaos';
 const hasScp = () => mode === 'scp' || mode === 'chaos';
 
+const watching = () => opponent === 'spectate';
+const isComputer = side => ChessComputer.controlsSide(opponent, side);
+
 function computerTurn() {
-  return opponent === 'ai' && game.position.turn !== 'w';
+  return isComputer(game.position.turn);
 }
 
 function fogCovers(index) {
@@ -99,12 +105,13 @@ function updateScpPanel() {
 }
 
 function partyLabel(side) {
-  return colorName(side) + (opponent === 'ai' && side !== 'w' ? ' AI' : '');
+  return colorName(side) + (isComputer(side) ? ' AI' : '');
 }
 
 function renderParty() {
   const { size, position, history } = game;
   const status = game.status();
+  renderSpectatorControls(status);
   const active = status.type === 'active';
   const options = new Set(active && selection !== null ? game.moves(selection).map(move => move.to) : []);
   const last = history.at(-1);
@@ -165,7 +172,7 @@ function renderParty() {
   get('turn-icon').replaceChildren(pieceNode('k', turn));
   get('turn-icon').closest('.status-card').classList.toggle('alert', !active);
   updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
-  updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? 'AI가 수를 고르고 있어요.' : '기물을 선택해 수를 두세요.');
+  updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? computerStatusText() : '기물을 선택해 수를 두세요.');
   updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
   const columns = get('history-columns');
   columns.replaceChildren(element('span', '', '수'), element('span', '', '참가자'), element('span', '', '이동'));
@@ -190,7 +197,7 @@ function renderPlayer(id, color, status) {
 
   const avatar = element('span', 'player-avatar ' + colorClass(color));
   avatar.append(pieceNode('k', color));
-  const playerName = colorName(color) + (opponent === 'ai' && color === 'b' ? ' AI' : '');
+  const playerName = colorName(color) + (isComputer(color) ? ' AI' : '');
   const label = element('span', 'player-name', playerName);
   if (active) label.setAttribute('aria-label', playerName + ' 차례');
 
@@ -417,8 +424,8 @@ function renderStatus(status) {
     updateText('status-title', '무승부');
     updateText('status-detail', drawReasons[status.type]);
   } else if (computerTurn()) {
-    updateText('status-title', '흑 AI 차례');
-    updateText('status-detail', 'AI가 수를 고르고 있어요.');
+    updateText('status-title', partyLabel(turn) + ' 차례');
+    updateText('status-detail', computerStatusText());
   } else {
     updateText('status-title', colorName(turn) + ' 차례');
     updateText('status-detail', status.check ? '체크! 킹을 지키세요.' : '기물을 선택해 수를 두세요.');
@@ -544,6 +551,19 @@ function renderModeNotice(status) {
   updateText('mode-notice', message[mode]);
 }
 
+function computerStatusText() {
+  return watching() && spectatorPaused ? '관람이 일시정지됐어요.' : 'AI가 수를 고르고 있어요.';
+}
+
+function renderSpectatorControls(status) {
+  get('spectator-controls').hidden = !watching();
+  undo.hidden = watching();
+  if (!watching()) return;
+  spectatorToggle.textContent = spectatorPaused ? '계속 보기' : '일시정지';
+  spectatorToggle.disabled = status.type !== 'active';
+  spectatorStep.disabled = !spectatorPaused || status.type !== 'active';
+}
+
 function render(changed = false) {
   const party = isParty();
   get('party-players').hidden = !party;
@@ -561,6 +581,7 @@ function render(changed = false) {
   board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
+  renderSpectatorControls(status);
   renderBoard(status.type === 'active' ? moves : [], status);
   const selectedRecipe = game.position.crafted?.get(selection);
   const last = game.history.at(-1);
@@ -864,7 +885,7 @@ function play(from, to, promotion, duelWinner) {
     const option = legalMoves(position, from).find(candidate => candidate.to === to && candidate.promotion === promotion);
     const defender = option && position.board[option.capturedAt ?? to];
     if (defender && !holeFalls(position, option).some(fall => fall.from === from)) {
-      startDuel(position.board[from], defender, winner => play(from, to, promotion, winner), opponent === 'ai');
+      startDuel(position.board[from], defender, winner => play(from, to, promotion, winner), isComputer);
       return;
     }
   }
@@ -885,18 +906,37 @@ function finishMove(move) {
   scheduleComputer();
 }
 
+function canPlayComputer() {
+  return computerTurn() && !restartDialog.open && !recipeDialog.open && !get('duel-dialog').open
+    && game.status().type === 'active';
+}
+
+function playComputer() {
+  if (!canPlayComputer()) return;
+  const move = isParty() ? game.choose() : ChessComputer.chooseMove(game.position);
+  if (move?.power) finishMove(game.power(move.from, move.to));
+  else if (move?.fuse) finishMove(game.fuse(move.from, move.to));
+  else if (move) play(move.from, move.to, move.promotion);
+}
+
 function scheduleComputer() {
   clearTimeout(computerTimer);
-  if (!computerTurn() || restartDialog.open || game.status().type !== 'active') return;
+  if ((watching() && spectatorPaused) || !canPlayComputer()) return;
   const current = game;
   computerTimer = setTimeout(() => {
-    if (current !== game || !computerTurn() || restartDialog.open) return;
-    const move = isParty() ? game.choose() : ChessComputer.chooseMove(game.position);
-    if (move?.power) finishMove(game.power(move.from, move.to));
-    else if (move?.fuse) finishMove(game.fuse(move.from, move.to));
-    else if (move) play(move.from, move.to, move.promotion);
-  }, 360);
+    if (current === game && (!watching() || !spectatorPaused)) playComputer();
+  }, watching() ? 850 : 360);
 }
+
+spectatorToggle.addEventListener('click', () => {
+  spectatorPaused = !spectatorPaused;
+  render(true);
+  scheduleComputer();
+});
+
+spectatorStep.addEventListener('click', () => {
+  if (watching() && spectatorPaused) playComputer();
+});
 
 function openPromotion(from, to, options) {
   const choices = options.map(({ promotion }) => {
@@ -1043,7 +1083,9 @@ recipePicker.addEventListener('change', renderRecipes);
 get('open-recipes').addEventListener('click', () => {
   renderRecipes();
   recipeDialog.showModal();
+  clearTimeout(computerTimer);
 });
+recipeDialog.addEventListener('close', scheduleComputer);
 powerButton.addEventListener('click', () => {
   usingPower = !usingPower;
   render();
@@ -1055,6 +1097,7 @@ function reset() {
   mode = nextMode;
   modePicker.value = mode;
   opponent = nextOpponent;
+  spectatorPaused = false;
   opponentPicker.value = opponent;
   scpChoice = nextScpChoice;
   scpPicker.value = scpChoice;
@@ -1080,6 +1123,7 @@ function reset() {
   focusedSquare = isParty() ? game.size * (game.size - 2) + Math.floor(game.size / 2) : 52;
   render(true);
   focusSquare(focusedSquare);
+  scheduleComputer();
 }
 function requestNewGame(requestedMode = mode, requestedOpponent = opponent, requestedScp = scpChoice) {
   nextMode = requestedMode;

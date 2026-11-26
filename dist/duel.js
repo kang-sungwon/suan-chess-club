@@ -242,13 +242,17 @@ const ChessDuels = (() => {
     const clock = find('#duel-clock');
     const context = find('#duel-canvas').getContext('2d');
     const next = find('#duel-next');
+    const pause = find('#duel-pause');
     const prompt = find('#duel-prompt');
     const held = new Set();
     const pressed = new Set();
     let duel;
     let pieces;
     let finish;
-    let computer = false;
+    let computerSides;
+    let autoReturn;
+    let paused;
+    let returnTimer;
 
     function render() {
       draw(context, duel);
@@ -263,11 +267,11 @@ const ChessDuels = (() => {
     }
 
     function catchKey(event) {
-      if (!dialog.open || duel.winner) return;
+      if (!dialog.open || duel.winner || paused) return;
       const command = commandFor(event);
       if (!command) return;
       event.preventDefault();
-      if (computer && command.startsWith('b')) return;
+      if (computerSides.has(command[0])) return;
       if (event.type === 'keyup') {
         held.delete(command);
       } else {
@@ -280,17 +284,28 @@ const ChessDuels = (() => {
     window.addEventListener('keyup', catchKey);
     window.addEventListener('blur', () => { held.clear(); pressed.clear(); });
     dialog.addEventListener('cancel', event => event.preventDefault());
-    next.addEventListener('click', () => {
-      if (!duel?.winner) return;
+    function returnToBoard() {
+      if (!dialog.open || !duel?.winner) return;
+      clearTimeout(returnTimer);
       dialog.close();
       finish(duel.winner);
+    }
+
+    next.addEventListener('click', returnToBoard);
+    pause.addEventListener('click', () => {
+      paused = !paused;
+      pause.textContent = paused ? '결투 계속 보기' : '결투 일시정지';
     });
 
-    return function start(attacker, defender, onFinish, againstComputer = false) {
+    return function start(attacker, defender, onFinish, controlsSide) {
       pieces = [attacker, defender];
       duel = new Duel(attacker, defender);
       finish = onFinish;
-      computer = againstComputer;
+      computerSides = new Set(pieces.map(colorOf).filter(controlsSide));
+      autoReturn = computerSides.size === 2;
+      paused = false;
+      pause.hidden = !autoReturn;
+      pause.textContent = '결투 일시정지';
       held.clear();
       pressed.clear();
       prompt.textContent = '';
@@ -301,9 +316,9 @@ const ChessDuels = (() => {
         card.style.order = white ? '0' : '1';
         card.querySelector('.duel-piece-name').textContent = describe(piece);
         card.querySelector('.duel-weapon').textContent = duel.fighters[index].weapon.name;
-        card.querySelector('.duel-keys').textContent = white
-          ? 'ㅈ 점프 · ㅁ/ㅇ 이동 · ㄴ 내려가기 · ㄱ 공격'
-          : computer ? 'AI가 이동하고 공격해요.' : '↑ 점프 · ←/→ 이동 · ↓ 내려가기 · Enter 공격';
+        card.querySelector('.duel-keys').textContent = computerSides.has(colorOf(piece))
+          ? 'AI가 이동하고 공격해요.'
+          : white ? 'ㅈ 점프 · ㅁ/ㅇ 이동 · ㄴ 내려가기 · ㄱ 공격' : '↑ 점프 · ←/→ 이동 · ↓ 내려가기 · Enter 공격';
         actors[index].replaceChildren(pieceNode(piece));
       });
 
@@ -315,9 +330,9 @@ const ChessDuels = (() => {
         if (!dialog.open) return;
         const dt = last === null ? 0 : Math.min(.045, (now - last) / 1000);
         last = now;
-        if (dt > 0) {
+        if (dt > 0 && !paused) {
           const inputs = pieces.map((piece, index) => {
-            if (computer && colorOf(piece) === 'b') return computerInput(duel, index);
+            if (computerSides.has(colorOf(piece))) return computerInput(duel, index);
             return Object.fromEntries(actions.map(action => {
               const command = colorOf(piece) + action[0].toUpperCase() + action.slice(1);
               return [action, held.has(command) || pressed.has(command)];
@@ -333,8 +348,10 @@ const ChessDuels = (() => {
         }
         const index = duel.winner === 'attacker' ? 0 : 1;
         prompt.textContent = describe(pieces[index]) + ' 결투 승리!';
+        pause.hidden = true;
         next.hidden = false;
         next.focus();
+        if (autoReturn) returnTimer = setTimeout(returnToBoard, 1000);
       }
       requestAnimationFrame(frame);
     };
