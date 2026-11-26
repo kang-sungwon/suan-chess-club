@@ -273,7 +273,7 @@ function renderParty() {
     if (boss.units) renderSiegePanel(boss, active);
     else renderBossPanel(boss, active);
     updateText('mode-notice', finalDemon?.hp
-      ? '판이 뒤틀리며 어둠의 악마가 나타났어요. 붉게 표시된 레이저 경로를 피해 최종 보스를 쓰러뜨리세요.'
+      ? '5×5 어둠의 악마는 한 수마다 움직여요. 몸체를 공격하고, 판에 표시된 다음 기술의 범위를 피하세요.'
       : boss.units
       ? boss.id === 'glitch'
         ? '5×5 크기의 악마손 10개를 모두 쓰러뜨리면 최종 보스가 나타나요. 보라색 칸은 꼭두각시 실, 붉은 칸은 공격 예고예요.'
@@ -1136,14 +1136,15 @@ function animateBossAction(action) {
   if (action.kind === 'puppetThread' || action.kind === 'threadStorm') {
     for (const { from } of action.displaced) animateGlitchLine(action.origin, from, 'thread');
   }
-  const motion = action.movement ?? action.machineMove;
-  if (motion) {
+  const movements = [[action.movement, 390], [action.machineMove, 260], [action.demonMove, 340]];
+  for (const [motion, duration] of movements) {
+    if (!motion) continue;
     const { from, to } = motion;
     animatePiece(squareAt(to)?.querySelector('.boss-art'), [
       { transform: moveTransform(from, to) + ' scale(.85)', opacity: ['blink', 'eclipse'].includes(action.kind) ? .25 : 1 },
       { transform: 'none', opacity: 1 },
-    ], { duration: action.machineMove ? 260 : 390, easing: 'cubic-bezier(.18,.76,.29,1)' });
-    if (action.machineMove) animateBurst(from, '.boss-gear');
+    ], { duration, easing: 'cubic-bezier(.18,.76,.29,1)' });
+    if (motion === action.machineMove) animateBurst(from, '.boss-gear');
   }
   for (const { from, to } of action.soldiers ?? []) {
     animatePiece(squareAt(to)?.querySelector('.boss-soldier'), [
@@ -1180,7 +1181,7 @@ function finishMove(move) {
       if (hitBoss) {
         const token = move.before.board[move.to];
         const unit = ChessBosses.unitsOnBoard(game.position.boss).find(boss => boss.key === token.key);
-        if (unit && (!move.bossAction?.machineMove || token.id !== 'machine')) animateBurst(unit.index, '.boss-art');
+        if (unit && (!move.bossAction?.machineMove || token.id !== 'machine') && (!move.bossAction?.demonMove || token.key !== 'final-demon')) animateBurst(unit.index, '.boss-art');
       } else if (move.gearWarp) {
         const { from, to } = move.gearWarp;
         animatePiece(squareAt(to)?.querySelector('.piece'), [

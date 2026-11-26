@@ -692,8 +692,9 @@ test('the last Devil Hand releases a persistent final Dark Demon and defeating i
   const hit = game.play(from, last.cells[0]);
   assert.equal(hit.bossAction.demonAwakened, true);
   const demon = game.position.boss.units.find(unit => unit.key === 'final-demon');
-  assert.ok(demon.hp > 0);
-  assert.equal(game.position.board[demon.index].key, demon.key);
+  assert.equal(demon.hp, 200);
+  assert.equal(demon.cells.length, 25);
+  assert.ok(demon.cells.every(cell => game.position.board[cell].key === demon.key));
   assert.equal(game.status().type, 'active');
   assert.ok(game.undo());
   assert.equal(game.position, hit.before);
@@ -701,10 +702,10 @@ test('the last Devil Hand releases a persistent final Dark Demon and defeating i
 
   game.play(from, last.cells[0]);
   const target = game.position.boss.units.find(unit => unit.key === demon.key);
-  const attacker = game.offset(target.index, 1, 0);
+  const attacker = game.offset(target.index, 3, 0);
   game.position.board[attacker] = { side: game.position.turn, kind: 'q' };
   target.hp = 8;
-  assert.equal(game.play(attacker, target.index).bossDefeated, 'demon');
+  assert.equal(game.play(attacker, game.offset(target.index, 2, 0)).bossDefeated, 'demon');
   assert.equal(game.status().type, 'boss-win');
   assert.equal(game.position.boss.units.filter(unit => unit.key === demon.key).length, 1);
 });
@@ -729,4 +730,50 @@ test('the final Dark Demon warns and fires its laser without leaving the board',
   assert.ok(result.event.actions.some(action => action.kind === 'demonLaser'));
   assert.ok(result.boss.units.find(unit => unit.key === 'final-demon').hp > 0);
   assert.ok(board.some(unit => unit?.key === 'final-demon'));
+});
+
+test('the final demon moves its entire body on ordinary turns without covering occupied cells', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(4, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  for (const hand of boss.units) {
+    hand.hp = 0;
+    for (const cell of hand.cells) board[cell] = null;
+  }
+  boss.hp = 0;
+  const first = rules.advance(game, boss, board).boss;
+  const demon = first.units.find(unit => unit.key === 'final-demon');
+  const next = rules.advance(game, first, board);
+  const after = next.boss.units.find(unit => unit.key === demon.key);
+  assert.deepEqual(next.event.demonMove, { from: demon.index, to: after.index });
+  assert.notEqual(after.index, demon.index);
+  assert.ok(after.cells.every(index => board[index]?.key === demon.key));
+  assert.equal(board.filter(unit => unit?.key === demon.key).length, 25);
+  assert.ok(demon.cells.filter(index => !after.cells.includes(index)).every(index => !board[index]));
+});
+
+test('final demon skills add a shield and minions beyond its laser', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  for (const hand of boss.units) {
+    hand.hp = 0;
+    for (const cell of hand.cells) board[cell] = null;
+  }
+  boss.hp = 0;
+  const awakened = rules.advance(game, boss, board).boss;
+  const demon = awakened.units.find(unit => unit.key === 'final-demon');
+  const cast = (state, cycle) => {
+    const fighter = state.units.find(unit => unit.key === demon.key);
+    const intent = rules.plan(game, fighter, board, cycle);
+    return rules.advance(game, { ...state, ply: 5, intents: [{ ...intent, key: demon.key }] }, board);
+  };
+  const guarded = cast(awakened, 2);
+  assert.equal(guarded.event.actions[0].kind, 'demonGuard');
+  assert.equal(guarded.boss.units.find(unit => unit.key === demon.key).shield, 16);
+  const summoned = cast(guarded.boss, 3);
+  assert.equal(summoned.event.actions[0].kind, 'demonSummon');
+  assert.ok(summoned.event.actions[0].spawned.length);
 });
