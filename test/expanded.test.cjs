@@ -107,3 +107,80 @@ test('spectator matches assign every seat to AI, including White and party color
     assert.equal(controlsSide('local', side), false);
   }
 });
+
+test('boss battles share one boss across the allied armies on every board size', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  for (const [count, size] of [[2, 8], [3, 12], [4, 14]]) {
+    const game = new MultiChess(count, { boss: 'dragon' });
+    const { boss, board } = game.position;
+    assert.equal(game.size, size);
+    assert.equal(boss.hp, 15 * count);
+    assert.equal(board[boss.index].kind, 'boss');
+    let position = game.position;
+    const pair = board.findIndex(piece => piece?.side === 'w' && piece.kind === 'p');
+    const diagonal = game.offset(pair, -1, 1);
+    const arrangement = board.slice();
+    arrangement[diagonal] = { side: 'b', kind: 'p' };
+    position = { ...position, board: arrangement };
+    assert.ok(!game.moves(pair, position).some(move => move.to === diagonal));
+  }
+});
+
+test('boss damage stays on the same square and a lethal hit wins for the alliance', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'dragon' });
+  const { boss, board } = game.position;
+  const from = game.offset(boss.index, 1, 0);
+  board[from] = { side: 'w', kind: 'q' };
+  assert.equal(game.play(from, boss.index).bossDamage, 8);
+  assert.equal(game.position.board[from].kind, 'q');
+  assert.equal(game.position.board[boss.index].kind, 'boss');
+  assert.ok(game.undo());
+  assert.equal(game.position.boss.hp, 30);
+
+  game.position.boss = { ...boss, hp: 8, danger: new Set([from]), ply: 3 };
+  assert.equal(game.play(from, boss.index).bossDamage, 8);
+  assert.deepEqual(game.status(), { type: 'boss-win' });
+  assert.equal(game.position.board[boss.index].kind, 'q');
+});
+
+test('the boss warns for one full cycle and then knocks out a king on a warned square', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'dragon' });
+  for (let i = 0; i < 2; i++) {
+    const move = game.moves()[0];
+    game.play(move.from, move.to, move.promotion);
+  }
+  const { board, boss } = game.position;
+  assert.equal(boss.ply, 2);
+  const king = board.findIndex(unit => unit?.side === 'w' && unit.kind === 'k');
+  const warned = [...boss.danger].find(index => !board[index]);
+  board[warned] = board[king];
+  board[king] = null;
+  for (let i = 0; i < 2; i++) {
+    const move = game.moves().find(option => option.from !== warned && option.to !== boss.index);
+    game.play(move.from, move.to, move.promotion);
+  }
+  assert.ok(game.history.at(-1).bossStrike.has(warned));
+  assert.deepEqual(game.position.alive, ['b']);
+  assert.equal(game.status().type, 'active');
+  assert.equal(game.position.turn, 'b');
+});
+
+test('the five boss difficulties have increasing health and distinct attack zones', () => {
+  const { MultiChess, bosses } = require('../dist/multiplayer');
+  const entries = Object.keys(bosses);
+  assert.equal(entries.length, 5);
+  let previousHp = 0;
+  const attacks = [];
+  for (const id of entries) {
+    const game = new MultiChess(4, { boss: id });
+    const boss = game.position.boss;
+    assert.equal(boss.id, id);
+    assert.ok(boss.hp > previousHp);
+    previousHp = boss.hp;
+    game.warnBoss(boss);
+    attacks.push([...boss.danger].sort((a, b) => a - b).join(','));
+  }
+  assert.equal(new Set(attacks).size, 5);
+});

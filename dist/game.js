@@ -7,6 +7,8 @@ const squareAt = index => board.querySelector('[data-index="' + index + '"]');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const modePicker = get('game-mode');
 const opponentPicker = get('opponent');
+const playerPicker = get('player-count');
+const bossPicker = get('boss-kind');
 const modeNotice = get('mode-notice');
 const scpPicker = get('scp-kind');
 const undo = get('undo');
@@ -39,11 +41,11 @@ const startDuel = ChessDuels.connect(get('duel-dialog'), { pieceNode, describe, 
 
 let game = new Chess();
 let mode = 'classic';
-let nextMode = mode;
 let scpChoice = '096';
-let nextScpChoice = scpChoice;
 let opponent = 'local';
-let nextOpponent = opponent;
+let playerCount = 2;
+let bossChoice = 'golem';
+let pendingGame;
 let computerTimer;
 let spectatorPaused = false;
 let perspective = 'w';
@@ -110,6 +112,8 @@ function partyLabel(side) {
 
 function renderParty() {
   const { size, position, history } = game;
+  const { boss } = position;
+  const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
   const status = game.status();
   renderSpectatorControls(status);
   const active = status.type === 'active';
@@ -133,6 +137,8 @@ function renderParty() {
     }
     const unit = position.board[index];
     const coordinate = game.name(index);
+    const bossHere = unit?.kind === 'boss';
+    const danger = boss?.danger.has(index);
     const tile = element('button', 'square');
     tile.type = 'button';
     tile.dataset.index = index;
@@ -143,9 +149,22 @@ function renderParty() {
     tile.classList.toggle('last', last?.from === index || last?.to === index);
     tile.classList.toggle('reachable', options.has(index));
     tile.classList.toggle('capture', options.has(index) && Boolean(unit));
-    tile.setAttribute('aria-label', [coordinate, unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1], options.has(index) && '이동 가능'].filter(Boolean).join(' '));
+    tile.classList.toggle('boss-square', bossHere);
+    tile.classList.toggle('boss-threat', Boolean(danger));
+    tile.classList.toggle('boss-struck', Boolean(last?.bossStrike?.has(index)));
+    tile.setAttribute('aria-label', [
+      coordinate,
+      bossHere ? bossProfile.name : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
+      danger && '보스 공격 예고',
+      options.has(index) && (bossHere ? '보스 공격 가능' : '이동 가능'),
+    ].filter(Boolean).join(' '));
     if (unit?.side === position.turn && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
-    if (unit) tile.append(pieceNode(unit.kind, unit.side));
+    if (bossHere) {
+      const marker = element('span', 'boss-art');
+      marker.dataset.boss = boss.id;
+      marker.setAttribute('aria-hidden', 'true');
+      tile.append(marker);
+    } else if (unit) tile.append(pieceNode(unit.kind, unit.side));
     const visualRow = Math.floor(visual / size);
     const visualFile = visual % size;
     const edge = visualRow < game.corner || visualRow >= size - game.corner ? game.corner : 0;
@@ -171,15 +190,27 @@ function renderParty() {
   const turn = status.winner ?? position.turn;
   get('turn-icon').replaceChildren(pieceNode('k', turn));
   get('turn-icon').closest('.status-card').classList.toggle('alert', !active);
-  updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
-  updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? computerStatusText() : '기물을 선택해 수를 두세요.');
-  updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
+  if (boss && !active) {
+    const won = status.type === 'boss-win';
+    updateText('status-title', won ? '연합 승리' : bossProfile.name + ' 승리');
+    updateText('status-detail', won ? bossProfile.name + '을 쓰러뜨렸어요.' : '모든 팀이 탈락했어요.');
+  } else {
+    updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
+    updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? computerStatusText() : '기물을 선택해 수를 두세요.');
+  }
+  if (boss) {
+    renderBossPanel(boss, active);
+    updateText('mode-notice', '모든 팀이 함께 싸워요. 기물을 골라 보스 칸을 공격하고, 붉게 표시된 칸은 피하세요. 킹을 잃은 팀은 탈락해요.');
+  } else {
+    updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
+  }
   const columns = get('history-columns');
   columns.replaceChildren(element('span', '', '수'), element('span', '', '참가자'), element('span', '', '이동'));
   const list = get('history-list');
   list.replaceChildren(...history.map((move, index) => {
     const row = element('li');
-    const detail = move.san + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
+    const detail = move.san + (move.bossStrike?.size ? ' · 보스 공격' : '')
+      + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
     row.append(element('span', '', String(index + 1)), element('span', '', partyLabel(move.before.turn)),
       element('span', index === history.length - 1 ? 'recent' : '', detail));
     return row;
@@ -188,6 +219,20 @@ function renderParty() {
   get('history-scroll').scrollTop = get('history-scroll').scrollHeight;
   updateText('move-count', history.length + '수');
   undo.disabled = !history.length;
+}
+
+function renderBossPanel(boss, active) {
+  get('boss-preview').dataset.boss = boss.id;
+  const meter = get('boss-health');
+  meter.max = boss.maxHp;
+  meter.value = boss.hp;
+  updateText('boss-hp', 'HP ' + boss.hp + '/' + boss.maxHp);
+  const selected = game.position.board[selection];
+  const attack = selected && ChessMultiplayer.bossDamage[selected.kind];
+  const note = boss.pattern
+    ? boss.pattern + '까지 ' + (playerCount * 2 - boss.ply % (playerCount * 2)) + '수'
+    : '다음 공격을 준비하고 있어요.';
+  updateText('boss-pattern', !active ? '' : note + (attack ? ' · 선택한 기물 피해 ' + attack : ''));
 }
 
 function renderPlayer(id, color, status) {
@@ -567,12 +612,13 @@ function renderSpectatorControls(status) {
 function render(changed = false) {
   const party = isParty();
   get('party-players').hidden = !party;
+  get('boss-panel').hidden = !game.position.boss;
   get('top-player').hidden = party;
   get('bottom-player').hidden = party;
   get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos';
   get('scp-tools').hidden = !hasScp();
   if (hasScp()) updateScpPanel();
-  modeNotice.hidden = mode === 'classic';
+  modeNotice.hidden = mode === 'classic' && !party;
   if (party) {
     renderParty();
     return;
@@ -901,7 +947,10 @@ function finishMove(move) {
   usingPower = false;
   render(true);
   if (isParty()) {
-    if (!reducedMotion.matches) slidePiece(move.from, move.to);
+    if (!reducedMotion.matches) {
+      if (move.bossDamage && game.position.boss.hp) animateBurst(move.to, '.boss-art');
+      else slidePiece(move.from, move.to);
+    }
   } else animateMove(move);
   scheduleComputer();
 }
@@ -1045,7 +1094,7 @@ undo.addEventListener('click', () => {
   usingPower = false;
   render(true);
   if (isParty()) {
-    if (!paired && !reducedMotion.matches) slidePiece(move.to, move.from);
+    if (!paired && !reducedMotion.matches && !move.bossDamage) slidePiece(move.to, move.from);
   } else if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
   scheduleComputer();
@@ -1092,18 +1141,24 @@ powerButton.addEventListener('click', () => {
   focusSquare(selection);
 });
 
-function reset() {
+function modeForPlayers(requestedMode, count) {
+  return count === 2 || requestedMode === 'classic' || requestedMode === 'boss' ? requestedMode : 'classic';
+}
+
+function reset(settings) {
   clearTimeout(computerTimer);
-  mode = nextMode;
+  ({ mode, opponent, scpChoice, playerCount, bossChoice } = settings);
   modePicker.value = mode;
-  opponent = nextOpponent;
-  spectatorPaused = false;
   opponentPicker.value = opponent;
-  scpChoice = nextScpChoice;
   scpPicker.value = scpChoice;
-  const count = mode === 'three' ? 3 : mode === 'four' ? 4 : 2;
-  opponentPicker.options[0].textContent = count + '인 대전';
-  game = count > 2 ? new ChessMultiplayer.MultiChess(count) : new Chess(undefined, {
+  playerPicker.value = String(playerCount);
+  bossPicker.value = bossChoice;
+  spectatorPaused = false;
+  for (const option of modePicker.options) option.disabled = option.value !== modeForPlayers(option.value, playerCount);
+  opponentPicker.options[0].textContent = playerCount + '인 대전';
+  game = playerCount > 2 || mode === 'boss' ? new ChessMultiplayer.MultiChess(playerCount, {
+    boss: mode === 'boss' ? bossChoice : null,
+  }) : new Chess(undefined, {
     chaos: mode === 'chaos',
     walls: mode === 'walls',
     mines: mode === 'mines',
@@ -1125,15 +1180,17 @@ function reset() {
   focusSquare(focusedSquare);
   scheduleComputer();
 }
-function requestNewGame(requestedMode = mode, requestedOpponent = opponent, requestedScp = scpChoice) {
-  nextMode = requestedMode;
-  nextOpponent = requestedOpponent;
-  nextScpChoice = requestedScp;
-  if (!game.history.length) reset();
+function requestNewGame(changes = {}) {
+  pendingGame = { mode, opponent, scpChoice, playerCount, bossChoice, ...changes };
+  pendingGame.mode = modeForPlayers(pendingGame.mode, pendingGame.playerCount);
+  if (!game.history.length) reset(pendingGame);
   else {
     clearTimeout(computerTimer);
-    const changed = mode !== nextMode || opponent !== nextOpponent || scpChoice !== nextScpChoice;
-    updateText('restart-title', changed ? '설정을 바꾸고 새 게임을 시작할까요?' : '새 게임을 시작할까요?');
+    updateText('restart-title', Object.keys(changes).length ? '설정을 바꾸고 새 게임을 시작할까요?' : '새 게임을 시작할까요?');
+    const detail = changes.playerCount && mode !== pendingGame.mode
+      ? '이 인원에서는 기본 모드로 전환돼요. 현재 대국의 기보가 지워집니다.'
+      : '현재 대국의 기보가 지워집니다.';
+    updateText('restart-detail', detail);
     restartDialog.returnValue = '';
     restartDialog.showModal();
   }
@@ -1141,12 +1198,27 @@ function requestNewGame(requestedMode = mode, requestedOpponent = opponent, requ
 modePicker.addEventListener('change', () => {
   const requestedMode = modePicker.value;
   modePicker.value = mode;
-  if (requestedMode !== mode) requestNewGame(requestedMode);
+  if (requestedMode !== mode) requestNewGame({ mode: requestedMode });
 });
 opponentPicker.addEventListener('change', () => {
   const requestedOpponent = opponentPicker.value;
   opponentPicker.value = opponent;
-  if (requestedOpponent !== opponent) requestNewGame(mode, requestedOpponent);
+  if (requestedOpponent !== opponent) requestNewGame({ opponent: requestedOpponent });
+});
+playerPicker.addEventListener('change', () => {
+  const requestedCount = Number(playerPicker.value);
+  playerPicker.value = String(playerCount);
+  if (requestedCount !== playerCount) requestNewGame({ playerCount: requestedCount });
+});
+bossPicker.append(...Object.entries(ChessMultiplayer.bosses).map(([id, boss]) => {
+  const option = element('option', '', boss.difficulty + ' · ' + boss.name);
+  option.value = id;
+  return option;
+}));
+bossPicker.addEventListener('change', () => {
+  const requestedBoss = bossPicker.value;
+  bossPicker.value = bossChoice;
+  if (requestedBoss !== bossChoice) requestNewGame({ bossChoice: requestedBoss });
 });
 scpPicker.append(...ChessScp.ids.map(id => {
   const option = element('option', '', 'SCP-' + id + ' · ' + ChessScp.catalog[id].name);
@@ -1156,15 +1228,17 @@ scpPicker.append(...ChessScp.ids.map(id => {
 scpPicker.addEventListener('change', () => {
   const requestedScp = scpPicker.value;
   scpPicker.value = scpChoice;
-  if (requestedScp !== scpChoice) requestNewGame(mode, opponent, requestedScp);
+  if (requestedScp !== scpChoice) requestNewGame({ scpChoice: requestedScp });
 });
 get('restart').addEventListener('click', () => requestNewGame());
 restartDialog.addEventListener('close', () => {
-  if (restartDialog.returnValue === 'restart') reset();
+  if (restartDialog.returnValue === 'restart') reset(pendingGame);
   else scheduleComputer();
 });
 
 modePicker.value = mode;
 opponentPicker.value = opponent;
 scpPicker.value = scpChoice;
+playerPicker.value = String(playerCount);
+bossPicker.value = bossChoice;
 render(true);

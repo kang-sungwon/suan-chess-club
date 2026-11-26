@@ -6,15 +6,15 @@
   <meta name="description" content="한 화면에서 최대 네 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=ai-spectator">
+  <link rel="stylesheet" href="style.css?v=boss-battle">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=ai-spectator" defer></script>
   <script src="rules.js?v=ai-spectator" defer></script>
   <script src="computer.js?v=ai-spectator" defer></script>
-  <script src="multiplayer.js?v=ai-spectator" defer></script>
+  <script src="multiplayer.js?v=boss-battle" defer></script>
   <script src="duel.js?v=ai-spectator" defer></script>
-  <script src="game.js?v=ai-spectator" defer></script>
+  <script src="game.js?v=boss-battle" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -39,8 +39,15 @@
             <option value="holes">11번 · 죽음 구멍 모드</option>
             <option value="scp">12번 · SCP 모드</option>
             <option value="chaos">13번 · 막장 모드</option>
-            <option value="three">14번 · 3인 모드</option>
-            <option value="four">15번 · 4인 모드</option>
+            <option value="boss">14번 · 보스 대결</option>
+          </select>
+        </label>
+        <label class="mode-picker">
+          <span class="visually-hidden">참가 인원</span>
+          <select id="player-count">
+            <option value="2">2인</option>
+            <option value="3">3인</option>
+            <option value="4">4인</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -72,6 +79,18 @@
         <button type="button" id="craft-power" aria-pressed="false" hidden></button>
         <p id="craft-detail" hidden></p>
       </div>
+      <section id="boss-panel" class="boss-panel" aria-label="보스 대결 정보" hidden>
+        <div id="boss-preview" class="boss-art" aria-hidden="true"></div>
+        <div class="boss-panel-main">
+          <label for="boss-kind">보스 선택</label>
+          <select id="boss-kind"></select>
+          <div class="boss-meter">
+            <progress id="boss-health" aria-label="보스 체력"></progress>
+            <span id="boss-hp"></span>
+          </div>
+          <p id="boss-pattern" role="status"></p>
+        </div>
+      </section>
       <div id="party-players" class="party-players" aria-label="참가자" hidden></div>
       <div id="spectator-controls" class="spectator-controls" role="group" aria-label="AI 대결 관람 조작" hidden>
         <button type="button" id="spectator-toggle">일시정지</button>
@@ -162,7 +181,7 @@
 
   <dialog id="restart-dialog" aria-labelledby="restart-title">
     <h2 id="restart-title">새 게임을 시작할까요?</h2>
-    <p>현재 대국의 기보가 지워집니다.</p>
+    <p id="restart-detail">현재 대국의 기보가 지워집니다.</p>
     <form method="dialog" class="dialog-actions">
       <button value="cancel" autofocus>계속 두기</button>
       <button value="restart" class="primary">새 게임</button>

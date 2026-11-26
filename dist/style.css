@@ -780,3 +780,60 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 
 .spectator-controls button { padding-inline: 12px; }
 #duel-pause { padding-inline: 12px; }
+
+.boss-panel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid #695140;
+  background: #292822;
+}
+.boss-panel-main { flex: 1; min-width: 0; }
+.boss-panel label, #boss-pattern { font-size: .85rem; color: #e8dbca; }
+.boss-panel select {
+  max-width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #695140;
+  color: #fff5e2;
+  background: #352c26;
+  font: inherit;
+  font-size: .85rem;
+}
+.boss-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.boss-meter progress { flex: 1; min-width: 0; accent-color: #e57652; }
+.boss-art {
+  display: block;
+  aspect-ratio: 1;
+  background: url('assets/boss-tokens.png') 0 0 / 200% 200% no-repeat;
+}
+.boss-art[data-boss="scorpion"] { background-position: 100% 0; }
+.boss-art[data-boss="hydra"] { background-position: 0 100%; }
+.boss-art[data-boss="void"] { background-position: 100% 100%; }
+.boss-art[data-boss="dragon"] { background: url('assets/obsidian-dragon.png') center / contain no-repeat; }
+#boss-preview { flex: 0 0 70px; }
+.square.boss-square { background: radial-gradient(circle, #8a6f7c, #483743); }
+.square .boss-art { position: absolute; width: 100%; z-index: 1; pointer-events: none; }
+.square.boss-threat {
+  background-image: repeating-linear-gradient(135deg, #962b2e7a 0 4px, transparent 4px 9px);
+  box-shadow: inset 0 0 0 2px #b73244;
+}
+.square.boss-threat.selected { box-shadow: inset 0 0 0 2px #b73244, inset 0 0 0 5px #f0c850; }
+.square.boss-struck { animation: boss-strike .7s ease-out; }
+@keyframes boss-strike { from { background-color: #ea7751; box-shadow: inset 0 0 12px 3px #ffd6a2; } }
+@media (prefers-reduced-motion: reduce) { .square.boss-struck { animation: none; } }
+@media (max-width: 590px) {
+  .masthead-inner { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
+  .match-settings { display: grid; grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr); width: 100%; margin-left: 0; }
+  .mode-picker select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+}
