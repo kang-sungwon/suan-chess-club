@@ -391,6 +391,7 @@ test('defeating the last live boss ends all-boss mode and cancels its telegraph'
   const final = boss.units[0];
   for (const unit of boss.units.slice(1)) for (const index of unit.cells) board[index] = null;
   boss.units = boss.units.map(unit => ({ ...unit, hp: unit === final ? 1 : 0 }));
+  boss.units.push({ id: 'demon', key: 'final-demon', hp: 0, cells: [] });
   boss.hp = 1;
   const from = game.offset(final.index, 1, 0);
   board[from] = { side: 'w', kind: 'q' };
@@ -673,4 +674,59 @@ test('puppet strings force a piece to capture a teammate and a hand burst hits o
   assert.ok(result.event.actions.some(action => action.displaced?.some(move => move.captured.kind === 'b')));
   assert.equal(board[to].kind, 'n');
   assert.equal(board[burstCell], null);
+});
+
+test('the last Devil Hand releases a persistent final Dark Demon and defeating it wins', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const [last, ...defeated] = boss.units;
+  for (const hand of defeated) {
+    hand.hp = 0;
+    for (const cell of hand.cells) board[cell] = null;
+  }
+  last.hp = 1;
+  boss.hp = 1;
+  const from = game.offset(last.cells[0], -1, 0);
+  board[from] = { side: 'w', kind: 'q' };
+  const hit = game.play(from, last.cells[0]);
+  assert.equal(hit.bossAction.demonAwakened, true);
+  const demon = game.position.boss.units.find(unit => unit.key === 'final-demon');
+  assert.ok(demon.hp > 0);
+  assert.equal(game.position.board[demon.index].key, demon.key);
+  assert.equal(game.status().type, 'active');
+  assert.ok(game.undo());
+  assert.equal(game.position, hit.before);
+  assert.ok(!game.position.boss.units.some(unit => unit.key === 'final-demon'));
+
+  game.play(from, last.cells[0]);
+  const target = game.position.boss.units.find(unit => unit.key === demon.key);
+  const attacker = game.offset(target.index, 1, 0);
+  game.position.board[attacker] = { side: game.position.turn, kind: 'q' };
+  target.hp = 8;
+  assert.equal(game.play(attacker, target.index).bossDefeated, 'demon');
+  assert.equal(game.status().type, 'boss-win');
+  assert.equal(game.position.boss.units.filter(unit => unit.key === demon.key).length, 1);
+});
+
+test('the final Dark Demon warns and fires its laser without leaving the board', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  for (const hand of boss.units) {
+    hand.hp = 0;
+    for (const cell of hand.cells) board[cell] = null;
+  }
+  boss.hp = 0;
+  const awakened = rules.advance(game, boss, board);
+  assert.ok(awakened.event?.demonAwakened);
+  const beat = rules.interval(game, awakened.boss);
+  const warning = rules.advance(game, { ...awakened.boss, ply: beat * 3 - 1 }, board).boss;
+  const beam = warning.intents.find(intent => intent.key === 'final-demon');
+  assert.ok(beam.cells.length > 0);
+  const result = rules.advance(game, { ...warning, ply: beat * 4 - 1 }, board);
+  assert.ok(result.event.actions.some(action => action.kind === 'demonLaser'));
+  assert.ok(result.boss.units.find(unit => unit.key === 'final-demon').hp > 0);
+  assert.ok(board.some(unit => unit?.key === 'final-demon'));
 });

@@ -114,6 +114,7 @@ function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
+  const finalDemon = boss?.units?.find(unit => unit.key === 'final-demon');
   const gearNumbers = new Map([...(boss?.gears ?? [])].map((index, order) => [index, order + 1]));
   const marks = new Map();
   const intents = boss?.intents ?? (boss?.intent ? [boss.intent] : []);
@@ -140,6 +141,7 @@ function renderParty() {
   board.classList.toggle('seven-player-board', game.sides.length === 7);
   board.classList.toggle('siege-board', Boolean(boss?.units));
   board.classList.toggle('glitch-board', size === 26);
+  board.classList.toggle('final-demon-board', Boolean(finalDemon?.hp));
   board.classList.remove('fog-board');
   board.style.setProperty('--columns', size);
 
@@ -177,6 +179,7 @@ function renderParty() {
     tile.classList.toggle('boss-giant', Boolean(bossHere && bossHere.cells.length > 1));
     tile.classList.toggle('devil-hand-tile', bossHere?.id === 'glitch');
     tile.classList.toggle('dark-demon-tile', bossHere?.id === 'demon');
+    tile.classList.toggle('final-demon-tile', bossHere?.key === 'final-demon');
     tile.classList.toggle('boss-hit-cell', last?.bossDamage !== undefined && last.to === index);
     tile.classList.toggle('boss-threat', Boolean(danger));
     tile.classList.toggle('boss-marked', Boolean(marked));
@@ -261,7 +264,7 @@ function renderParty() {
   if (boss && !active) {
     const won = status.type === 'boss-win';
     updateText('status-title', won ? '연합 승리' : (bossProfile?.name ?? '보스 연합') + ' 승리');
-    updateText('status-detail', won ? (bossProfile?.name ?? '모든 보스') + '을 쓰러뜨렸어요.' : '모든 팀이 탈락했어요.');
+    updateText('status-detail', won ? (boss.id === 'glitch' ? '어둠의 악마를 쓰러뜨렸어요.' : (bossProfile?.name ?? '모든 보스') + '을 쓰러뜨렸어요.') : '모든 팀이 탈락했어요.');
   } else {
     updateText('status-title', partyLabel(turn) + (active ? ' 차례' : ' 승리'));
     updateText('status-detail', !active ? '마지막까지 킹을 지켰어요.' : computerTurn() ? computerStatusText() : '기물을 선택해 수를 두세요.');
@@ -269,9 +272,11 @@ function renderParty() {
   if (boss) {
     if (boss.units) renderSiegePanel(boss, active);
     else renderBossPanel(boss, active);
-    updateText('mode-notice', boss.units
+    updateText('mode-notice', finalDemon?.hp
+      ? '판이 뒤틀리며 어둠의 악마가 나타났어요. 붉게 표시된 레이저 경로를 피해 최종 보스를 쓰러뜨리세요.'
+      : boss.units
       ? boss.id === 'glitch'
-        ? '5×5 크기의 악마손 10개를 모두 쓰러뜨리세요. 보라색 칸은 꼭두각시 실, 붉은 칸은 폭발이나 레이저 예고예요.'
+        ? '5×5 크기의 악마손 10개를 모두 쓰러뜨리면 최종 보스가 나타나요. 보라색 칸은 꼭두각시 실, 붉은 칸은 공격 예고예요.'
         : '보스와 손을 모두 쓰러뜨리세요. 어둠의 악마가 나타나면 레이저 경로를 확인하세요.'
       : boss.id === 'machine'
         ? '기계괴수는 한 수마다 움직여 기어를 남겨요. 기어를 밟으면 연결된 빈 기어로 이동해요.'
@@ -301,6 +306,7 @@ function renderParty() {
 function describeBossAction(action) {
   if (!action) return '';
   return [
+    action.demonAwakened && '판이 뒤틀리며 어둠의 악마 등장',
     action.title,
     action.actions?.map(attack => attack.bossName + ' ' + describeBossAction(attack)).join(' / '),
     action.spawned?.length && '군사 ' + action.spawned.length + '기 등장',
@@ -342,8 +348,11 @@ function renderBossPanel(boss, active) {
 function renderSiegePanel(boss, active) {
   const remaining = boss.units.filter(unit => unit.hp).length;
   const handFight = boss.id === 'glitch';
-  updateText('siege-title', handFight ? '악마손 전황' : '보스 총공세');
-  updateText('siege-remaining', remaining + '/' + boss.units.length + (handFight ? '개 · HP ' : '기 · HP ') + boss.hp + '/' + boss.maxHp);
+  const finalDemon = boss.units.find(unit => unit.key === 'final-demon');
+  updateText('siege-title', handFight ? (finalDemon ? '최종전 · 어둠의 악마' : '악마손 전황') : '보스 총공세');
+  updateText('siege-remaining', handFight && finalDemon
+    ? '어둠의 악마 HP ' + finalDemon.hp + '/' + finalDemon.maxHp
+    : remaining + '/' + boss.units.length + (handFight ? '개 · HP ' : '기 · HP ') + boss.hp + '/' + boss.maxHp);
   const cycle = ChessBosses.interval(game, boss) * 2;
   const due = cycle - boss.ply % cycle;
   const warnings = boss.intents.map(intent => intent.bossName + ' ' + intent.label);
@@ -760,7 +769,7 @@ function render(changed = false) {
     renderParty();
     return;
   }
-  board.classList.remove('party-board', 'siege-board', 'seven-player-board', 'glitch-board');
+  board.classList.remove('party-board', 'siege-board', 'seven-player-board', 'glitch-board', 'final-demon-board');
   board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
@@ -1099,11 +1108,30 @@ function animateGlitchLine(from, to, kind) {
 function animateBossAction(action) {
   if (!action) return;
   for (const attack of action.actions ?? []) animateBossAction(attack);
-  if (action.kind === 'demonLaser') {
-    const cells = [...action.strike].sort((a, b) => a - b);
-    for (const target of [cells[0], cells.at(-1)]) {
-      if (target !== undefined) animateGlitchLine(action.origin, target, 'laser');
+  if (action.demonAwakened) {
+    board.animate([
+      { transform: 'none', filter: 'none' },
+      { transform: 'skew(-8deg, 4deg) scale(.95)', filter: 'hue-rotate(70deg) contrast(1.5)', offset: .25 },
+      { transform: 'skew(6deg, -4deg) scale(1.02)', filter: 'hue-rotate(-65deg) contrast(1.25)', offset: .58 },
+      { transform: 'none', filter: 'none' },
+    ], { duration: 760, easing: 'ease-in-out' });
+    board.querySelector('[data-boss-key="final-demon"]')?.animate([
+      { transform: 'scale(.2)', opacity: 0 },
+      { transform: 'scale(.2)', opacity: 0, offset: .36 },
+      { transform: 'scale(1.14)', opacity: 1, offset: .8 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 870, easing: 'ease-out' });
+  }
+  if (action.kind === 'demonLaser' || action.kind === 'demonCross') {
+    const endpoints = new Map();
+    for (const target of action.strike) {
+      const dy = Math.floor(target / game.size) - Math.floor(action.origin / game.size);
+      const dx = target % game.size - action.origin % game.size;
+      const direction = dy ? 'y' + Math.sign(dy) : 'x' + Math.sign(dx);
+      const distance = Math.abs(dx) + Math.abs(dy);
+      if (distance > (endpoints.get(direction)?.distance ?? 0)) endpoints.set(direction, { target, distance });
     }
+    for (const { target } of endpoints.values()) animateGlitchLine(action.origin, target, 'laser');
   }
   if (action.kind === 'puppetThread' || action.kind === 'threadStorm') {
     for (const { from } of action.displaced) animateGlitchLine(action.origin, from, 'thread');

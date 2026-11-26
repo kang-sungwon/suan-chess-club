@@ -1034,3 +1034,18 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .glitch-ray { position: absolute; z-index: 5; transform-origin: left center; pointer-events: none; }
 .glitch-ray.laser { height: 4px; background: #fff3f8; box-shadow: 0 0 5px 2px #f23b8a, 0 0 13px 3px #ec1b73; }
 .glitch-ray.thread { border-top: 2px dashed #f5a5ff; filter: drop-shadow(0 0 3px #5f15b6); }
+
+.final-demon-board .square {
+  background-color: #dfc5d4;
+}
+.final-demon-board .square.dark {
+  background-color: #945e7a;
+}
+.final-demon-board .square.selected { background-color: #e8b279; }
+.final-demon-board .square.final-demon-tile {
+  background: radial-gradient(circle, #b95481, #351b38);
+  box-shadow: inset 0 0 0 2px #fe9cb6;
+}
+.siege-board .square.final-demon-tile .boss-art { width: 225%; }
+.square.boss-marked[data-boss-skill="demonCross"] { background-image: repeating-linear-gradient(45deg, #ef1c6e92 0 3px, transparent 3px 7px); }
+.square.boss-struck[data-boss-strike="demonCross"] { animation-name: demon-laser; }

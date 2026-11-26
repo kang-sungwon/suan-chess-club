@@ -116,7 +116,7 @@ const ChessBosses = ((otter, machine, glitch) => {
     const shield = Math.min(unit.shield, amount);
     const inflicted = Math.min(unit.hp, amount - shield);
     const fighter = { ...unit, hp: unit.hp - inflicted, shield: unit.shield - shield };
-    const result = unit.id === 'demon' ? { ...state, apparition: fighter.hp ? fighter : null }
+    const result = unit.key === state.apparition?.key ? { ...state, apparition: fighter.hp ? fighter : null }
       : state.units ? { ...state, hp: state.hp - inflicted, units: state.units.map(other => other.key === unit.key ? fighter : other) }
         : fighter;
     if (unit.mirror && shield) {
@@ -165,6 +165,7 @@ const ChessBosses = ((otter, machine, glitch) => {
   }
 
   function plan(game, boss, board, cycle = Math.floor(boss.ply / (interval(game, boss) * 2))) {
+    if (boss.id === 'demon') return glitch.finalPlan(game, boss, board, cycle);
     const profile = profiles[boss.id];
     const enraged = boss.phase === 2;
     const skills = enraged ? profile.phaseTwo : profile.skills;
@@ -408,6 +409,20 @@ const ChessBosses = ((otter, machine, glitch) => {
     return { boss, event, lostKings };
   }
 
+  function awakenDemon(game, state, board) {
+    if (!state.units.some(unit => unit.id === 'glitch') || state.units.some(unit =>
+      (unit.id === 'glitch' && unit.hp) || unit.key === 'final-demon')) return false;
+    const index = glitch.finalHome(game, board, state.spikes);
+    if (index === undefined) return false;
+    const demon = { ...fighter(game, 'demon', index, glitch.demonProfile.finalHp), key: 'final-demon' };
+    state.spikes.delete(index);
+    state.units.push(demon);
+    state.hp += demon.hp;
+    state.maxHp += demon.maxHp;
+    board[index] = { side: 'boss', kind: 'boss', id: demon.id, key: demon.key };
+    return true;
+  }
+
   function advanceAll(game, state, board) {
     const lostKings = new Set();
     const round = interval(game, state);
@@ -425,6 +440,7 @@ const ChessBosses = ((otter, machine, glitch) => {
       board[state.apparition.index] = null;
       state.apparition = null;
     }
+    const demonAwakened = awakenDemon(game, state, board);
     const livingKeys = new Set(unitsOnBoard(state).filter(unit => unit.hp).map(unit => unit.key));
     state.intents = state.intents.filter(intent => livingKeys.has(intent.key));
     let event;
@@ -453,7 +469,7 @@ const ChessBosses = ((otter, machine, glitch) => {
         for (let i = 0; i < state.units.length && selected.size < 2; i++) {
           const index = state.cursor;
           state.cursor = (state.cursor + 1) % state.units.length;
-          if (state.units[index].hp) selected.add(index);
+          if (state.units[index].hp && !(demonAwakened && state.units[index].key === 'final-demon')) selected.add(index);
         }
         state.intents = [];
         state.units = state.units.map((unit, index) => {
@@ -483,6 +499,7 @@ const ChessBosses = ((otter, machine, glitch) => {
     state.danger = new Set(state.intents.flatMap(intent => intent.lethal ? intent.cells : []));
     for (const index of state.frozen.keys()) if (!isPlayer(board[index])) state.frozen.delete(index);
     if (machineMove) event = { ...event, machineMove };
+    if (demonAwakened) event = { ...event, demonAwakened };
     return { boss: state, event, lostKings };
   }
 
