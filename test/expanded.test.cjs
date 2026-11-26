@@ -114,7 +114,7 @@ test('boss battles share one boss across the allied armies on every board size',
     const game = new MultiChess(count, { boss: 'dragon' });
     const { boss, board } = game.position;
     assert.equal(game.size, size);
-    assert.equal(boss.hp, 15 * count);
+    assert.equal(boss.hp, 38 * count);
     assert.equal(board[boss.index].kind, 'boss');
     let position = game.position;
     const pair = board.findIndex(piece => piece?.side === 'w' && piece.kind === 'p');
@@ -136,7 +136,7 @@ test('boss damage stays on the same square and a lethal hit wins for the allianc
   assert.equal(game.position.board[from].kind, 'q');
   assert.equal(game.position.board[boss.index].kind, 'boss');
   assert.ok(game.undo());
-  assert.equal(game.position.boss.hp, 30);
+  assert.equal(game.position.boss.hp, 76);
 
   game.position.boss = { ...boss, hp: 8, danger: new Set([from]), ply: 3 };
   assert.equal(game.play(from, boss.index).bossDamage, 8);
@@ -172,15 +172,141 @@ test('the five boss difficulties have increasing health and distinct attack zone
   const entries = Object.keys(bosses);
   assert.equal(entries.length, 5);
   let previousHp = 0;
-  const attacks = [];
+  const skills = [];
   for (const id of entries) {
     const game = new MultiChess(4, { boss: id });
     const boss = game.position.boss;
     assert.equal(boss.id, id);
     assert.ok(boss.hp > previousHp);
     previousHp = boss.hp;
-    game.warnBoss(boss);
-    attacks.push([...boss.danger].sort((a, b) => a - b).join(','));
+    skills.push(bosses[id].skills[0]);
   }
-  assert.equal(new Set(attacks).size, 5);
+  assert.deepEqual(skills, ['summon', 'spikes', 'breath', 'lightning', 'summon']);
+  assert.equal(new Set(entries.map(id => bosses[id].skills.join(','))).size, 5);
+});
+
+test('golem summoning puts capturable soldiers on announced squares and soldiers move on a later boss turn', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'golem' });
+  const step = () => {
+    const move = game.moves().find(option => option.to !== game.position.boss.index);
+    return game.play(move.from, move.to, move.promotion);
+  };
+  step();
+  step();
+  assert.equal(game.position.boss.intent.kind, 'summon');
+  step();
+  const summon = step().bossAction;
+  assert.ok(summon.spawned.length);
+  assert.equal(game.position.board[summon.spawned[0]].kind, 'soldier');
+  step();
+  const patrol = step().bossAction.soldiers;
+  assert.ok(patrol.some(({ from, to }) => from !== to));
+  const soldier = game.position.board[patrol[0].to];
+  assert.equal(soldier.side, 'boss');
+});
+
+test('scorpion spikes stay on the board, block sliding moves and then expire', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'scorpion' });
+  for (let i = 0; i < 4; i++) {
+    const move = game.moves()[0];
+    game.play(move.from, move.to, move.promotion);
+  }
+  const { boss, board } = game.position;
+  assert.ok(boss.spikes.size > 0);
+  const [spike, expiry] = [...boss.spikes][0];
+  const from = game.offset(spike, 1, 0);
+  board[from] = { side: 'w', kind: 'r' };
+  assert.ok(!game.moves(from).some(option => option.to === spike));
+  while (game.position.boss.ply < expiry) {
+    const move = game.moves()[0];
+    game.play(move.from, move.to, move.promotion);
+  }
+  assert.ok(!game.position.boss.spikes.has(spike));
+});
+
+test('dragon charges on its announced path, occupies the landing square and undo restores the old position', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'dragon' });
+  const step = () => {
+    const move = game.moves().find(option => option.to !== game.position.boss.index);
+    return game.play(move.from, move.to, move.promotion);
+  };
+  for (let i = 0; i < 6; i++) step();
+  const { boss } = game.position;
+  assert.equal(boss.intent.kind, 'charge');
+  const landing = boss.intent.to;
+  assert.ok(boss.danger.has(landing));
+  step();
+  const charge = step().bossAction.movement;
+  assert.deepEqual(charge, { from: boss.index, to: landing });
+  assert.equal(game.position.board[landing].kind, 'boss');
+  assert.equal(game.position.board[boss.index], null);
+  assert.ok(game.undo());
+  assert.equal(game.position.board[boss.index].kind, 'boss');
+});
+
+test('hydra lightning strikes the previously marked squares and the void lord adds a rage phase', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const hydra = new MultiChess(2, { boss: 'hydra' });
+  const step = game => {
+    const move = game.moves().find(option => option.to !== game.position.boss.index);
+    return game.play(move.from, move.to, move.promotion);
+  };
+  step(hydra);
+  step(hydra);
+  const { intent } = hydra.position.boss;
+  assert.equal(intent.kind, 'lightning');
+  assert.ok(intent.cells.length >= 3);
+  step(hydra);
+  assert.deepEqual([...step(hydra).bossStrike], intent.cells);
+  const lord = new MultiChess(2, { boss: 'void' });
+  lord.position.boss.hp = 10;
+  step(lord);
+  step(lord);
+  assert.equal(lord.position.boss.intent.enraged, true);
+  const hit = step(lord);
+  assert.equal(hit.before.boss.hp, 10);
+});
+
+test('boss armor absorbs an attack before HP is lost and patrol units are capturable', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'golem' });
+  const { boss, board } = game.position;
+  boss.shield = 10;
+  const from = game.offset(boss.index, 2, 0);
+  board[from] = { side: 'w', kind: 'q' };
+  assert.equal(game.play(from, boss.index).bossDamage, 0);
+  assert.equal(game.position.boss.hp, boss.maxHp);
+  assert.equal(game.position.boss.shield, 2);
+  assert.equal(game.position.board[from].kind, 'q');
+
+  const opposingRook = game.offset(boss.index, -2, 0);
+  const soldier = game.offset(boss.index, -1, 0);
+  game.position.board[opposingRook] = { side: 'b', kind: 'r' };
+  game.position.board[soldier] = { side: 'boss', kind: 'soldier' };
+  assert.equal(game.play(opposingRook, soldier).captured.kind, 'soldier');
+  assert.equal(game.position.board[soldier].kind, 'r');
+});
+
+test('the hydra freezes a chosen piece for one cycle and later heals its wounds', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'hydra' });
+  game.position.boss.hp -= 20;
+  const step = () => {
+    const move = game.moves().find(option => option.to !== game.position.boss.index);
+    return game.play(move.from, move.to, move.promotion);
+  };
+  for (let i = 0; i < 7; i++) step();
+  const freeze = step().bossAction;
+  assert.ok(freeze.frozen.length);
+  const at = freeze.frozen[0];
+  const side = game.position.board[at].side;
+  assert.deepEqual(game.moves(at, { ...game.position, turn: side }), []);
+  for (let i = 0; i < 3; i++) step();
+  assert.equal(game.position.boss.frozen.size, 0);
+  const hp = game.position.boss.hp;
+  assert.equal(step().bossAction.healed, 6);
+  assert.equal(game.position.boss.hp, hp + 6);
 });

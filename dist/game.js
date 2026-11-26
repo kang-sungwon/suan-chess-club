@@ -113,6 +113,7 @@ function partyLabel(side) {
 function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
+  const marks = new Set(boss?.intent?.cells);
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
   const status = game.status();
   renderSpectatorControls(status);
@@ -138,6 +139,10 @@ function renderParty() {
     const unit = position.board[index];
     const coordinate = game.name(index);
     const bossHere = unit?.kind === 'boss';
+    const soldier = unit?.kind === 'soldier';
+    const spike = boss?.spikes.has(index);
+    const frozen = boss?.frozen.has(index);
+    const marked = marks.has(index);
     const danger = boss?.danger.has(index);
     const tile = element('button', 'square');
     tile.type = 'button';
@@ -151,20 +156,35 @@ function renderParty() {
     tile.classList.toggle('capture', options.has(index) && Boolean(unit));
     tile.classList.toggle('boss-square', bossHere);
     tile.classList.toggle('boss-threat', Boolean(danger));
+    tile.classList.toggle('boss-marked', marked);
     tile.classList.toggle('boss-struck', Boolean(last?.bossStrike?.has(index)));
+    tile.classList.toggle('boss-frozen', Boolean(frozen));
+    if (marked) tile.dataset.bossSkill = boss.intent.kind;
+    if (last?.bossStrike?.has(index)) tile.dataset.bossStrike = last.bossAction.kind;
     tile.setAttribute('aria-label', [
       coordinate,
-      bossHere ? bossProfile.name : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
-      danger && '보스 공격 예고',
-      options.has(index) && (bossHere ? '보스 공격 가능' : '이동 가능'),
+      bossHere ? bossProfile.name : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
+      spike && '가시 장벽으로 이동 불가',
+      frozen && '움직일 수 없는 기물',
+      marked && boss.intent.label + ' 예고',
+      options.has(index) && (bossHere ? '보스 공격 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
-    if (unit?.side === position.turn && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
+    if (unit?.side === position.turn && !frozen && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
     if (bossHere) {
       const marker = element('span', 'boss-art');
       marker.dataset.boss = boss.id;
       marker.setAttribute('aria-hidden', 'true');
       tile.append(marker);
+    } else if (soldier) {
+      const guard = element('span', 'boss-soldier', '♟');
+      guard.setAttribute('aria-hidden', 'true');
+      tile.append(guard);
     } else if (unit) tile.append(pieceNode(unit.kind, unit.side));
+    if (spike) {
+      const barrier = element('span', 'boss-spikes');
+      barrier.setAttribute('aria-hidden', 'true');
+      tile.append(barrier);
+    }
     const visualRow = Math.floor(visual / size);
     const visualFile = visual % size;
     const edge = visualRow < game.corner || visualRow >= size - game.corner ? game.corner : 0;
@@ -200,7 +220,7 @@ function renderParty() {
   }
   if (boss) {
     renderBossPanel(boss, active);
-    updateText('mode-notice', '모든 팀이 함께 싸워요. 기물을 골라 보스 칸을 공격하고, 붉게 표시된 칸은 피하세요. 킹을 잃은 팀은 탈락해요.');
+    updateText('mode-notice', '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
   } else {
     updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
   }
@@ -209,7 +229,8 @@ function renderParty() {
   const list = get('history-list');
   list.replaceChildren(...history.map((move, index) => {
     const row = element('li');
-    const detail = move.san + (move.bossStrike?.size ? ' · 보스 공격' : '')
+    const events = describeBossAction(move.bossAction);
+    const detail = move.san + (events ? ' · ' + events : '')
       + (move.eliminated.length ? ' · ' + move.eliminated.map(colorName).join(', ') + ' 탈락' : '');
     row.append(element('span', '', String(index + 1)), element('span', '', partyLabel(move.before.turn)),
       element('span', index === history.length - 1 ? 'recent' : '', detail));
@@ -221,17 +242,32 @@ function renderParty() {
   undo.disabled = !history.length;
 }
 
+function describeBossAction(action) {
+  if (!action) return '';
+  return [
+    action.title,
+    action.spawned?.length && '군사 ' + action.spawned.length + '기 등장',
+    action.soldiers?.length && '군사 ' + action.soldiers.length + '기 이동',
+    action.frozen?.length && '기물 ' + action.frozen.length + '기 정지',
+    action.healed && 'HP +' + action.healed,
+    action.movement && '→ ' + game.name(action.movement.to),
+  ].filter(Boolean).join(' · ');
+}
+
 function renderBossPanel(boss, active) {
-  get('boss-preview').dataset.boss = boss.id;
+  const preview = get('boss-preview');
+  preview.dataset.boss = boss.id;
+  preview.classList.toggle('boss-enraged', boss.id !== 'golem' && boss.hp > 0 && boss.hp * 2 <= boss.maxHp);
   const meter = get('boss-health');
   meter.max = boss.maxHp;
   meter.value = boss.hp;
-  updateText('boss-hp', 'HP ' + boss.hp + '/' + boss.maxHp);
+  updateText('boss-hp', 'HP ' + boss.hp + '/' + boss.maxHp + (boss.shield ? ' · 방어막 ' + boss.shield : ''));
+  updateText('boss-description', ChessMultiplayer.bosses[boss.id].description);
   const selected = game.position.board[selection];
   const attack = selected && ChessMultiplayer.bossDamage[selected.kind];
-  const note = boss.pattern
-    ? boss.pattern + '까지 ' + (playerCount * 2 - boss.ply % (playerCount * 2)) + '수'
-    : '다음 공격을 준비하고 있어요.';
+  const note = boss.intent
+    ? boss.intent.label + '까지 ' + (playerCount * 2 - boss.ply % (playerCount * 2)) + '수'
+    : describeBossAction(game.history.at(-1)?.bossAction) || '다음 능력을 준비하고 있어요.';
   updateText('boss-pattern', !active ? '' : note + (attack ? ' · 선택한 기물 피해 ' + attack : ''));
 }
 
@@ -938,9 +974,27 @@ function play(from, to, promotion, duelWinner) {
   finishMove(game.play(from, to, promotion, duelWinner));
 }
 
+function animateBossAction(action) {
+  if (!action) return;
+  if (action.movement) {
+    const { from, to } = action.movement;
+    animatePiece(squareAt(to)?.querySelector('.boss-art'), [
+      { transform: moveTransform(from, to) + ' scale(.85)', opacity: action.kind === 'blink' ? .25 : 1 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 390, easing: 'cubic-bezier(.18,.76,.29,1)' });
+  }
+  for (const { from, to } of action.soldiers ?? []) {
+    animatePiece(squareAt(to)?.querySelector('.boss-soldier'), [
+      { transform: moveTransform(from, to) }, { transform: 'none' },
+    ], { duration: 270, easing: 'ease-out' });
+  }
+  for (const index of action.spawned ?? []) animateBurst(index, '.boss-soldier');
+}
+
 function finishMove(move) {
   if (!move) return;
-  focusedSquare = move.portal?.to ?? (move.hit || move.power ? move.from : move.to);
+  const hitBoss = move.bossDamage !== undefined && game.position.boss.hp > 0;
+  focusedSquare = move.portal?.to ?? (move.hit || move.power || hitBoss ? move.from : move.to);
   const fall = move.falls?.find(event => event.from === move.from);
   if (fall) focusedSquare = fall.hole;
   selection = null;
@@ -948,8 +1002,9 @@ function finishMove(move) {
   render(true);
   if (isParty()) {
     if (!reducedMotion.matches) {
-      if (move.bossDamage && game.position.boss.hp) animateBurst(move.to, '.boss-art');
-      else slidePiece(move.from, move.to);
+      if (hitBoss && !move.bossAction?.movement) animateBurst(move.to, '.boss-art');
+      else if (!hitBoss && !move.bossAction?.movement) slidePiece(move.from, move.to);
+      animateBossAction(move.bossAction);
     }
   } else animateMove(move);
   scheduleComputer();
@@ -1094,7 +1149,7 @@ undo.addEventListener('click', () => {
   usingPower = false;
   render(true);
   if (isParty()) {
-    if (!paired && !reducedMotion.matches && !move.bossDamage) slidePiece(move.to, move.from);
+    if (!paired && !reducedMotion.matches && move.bossDamage === undefined && !move.bossAction?.movement) slidePiece(move.to, move.from);
   } else if (!paired) animateMove(move, true);
   if (undo.disabled) focusSquare(focusedSquare);
   scheduleComputer();

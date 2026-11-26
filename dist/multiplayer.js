@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessMultiplayer = (() => {
+const ChessMultiplayer = (bossRules => {
   const sides = ['w', 'b', 'r', 'u'];
   const armies = 'rnbqkbnr';
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
@@ -11,15 +11,7 @@ const ChessMultiplayer = (() => {
   const steps = { r: straight, b: diagonal, q: adjacent, k: adjacent, n: knight };
   const sliding = new Set(['r', 'b', 'q']);
   const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-  const bossDamage = { p: 3, n: 5, b: 5, r: 6, q: 8, k: 4 };
-  const bosses = {
-    golem: { name: '바위 골렘', difficulty: '입문', hp: 9, range: 1, patterns: ['cross'] },
-    scorpion: { name: '가시 전갈', difficulty: '쉬움', hp: 12, range: 2, patterns: ['diagonal', 'cross'] },
-    dragon: { name: '흑요석 용', difficulty: '보통', hp: 15, range: 2, patterns: ['cross', 'diagonal'], rage: true },
-    hydra: { name: '서리 히드라', difficulty: '어려움', hp: 18, range: 2, patterns: ['ring', 'diagonal'], rage: true },
-    void: { name: '공허의 군주', difficulty: '극한', hp: 22, range: 3, patterns: ['all', 'ring'], rage: true },
-  };
-  const patternNames = { cross: '십자 공격', diagonal: '대각선 공격', ring: '고리 공격', all: '여덟 방향 공격' };
+  const { profiles: bosses, damage: bossDamage } = bossRules;
 
   class MultiChess {
     constructor(count, { boss = null } = {}) {
@@ -45,10 +37,8 @@ const ChessMultiplayer = (() => {
       }
       this.position = { board, turn: 'w', alive: this.sides };
       if (boss) {
-        const index = this.cell(this.size / 2, this.size / 2 - 1);
-        const maxHp = count * bosses[boss].hp;
-        this.position.boss = { id: boss, index, maxHp, hp: maxHp, ply: 0, danger: new Set(), pattern: null };
-        board[index] = { side: 'boss', kind: 'boss' };
+        this.position.boss = bossRules.start(this, boss);
+        board[this.position.boss.index] = { side: 'boss', kind: 'boss' };
       }
     }
 
@@ -69,11 +59,12 @@ const ChessMultiplayer = (() => {
 
     moves(onlyFrom, position = this.position) {
       const { board, turn, boss } = position;
-      const canAttack = occupant => occupant && (boss ? occupant.kind === 'boss' : occupant.side !== turn);
+      const canAttack = occupant => occupant && (boss ? occupant.side === 'boss' : occupant.side !== turn);
+      const blocked = index => boss?.spikes.has(index);
       const options = [];
       for (const from of onlyFrom === undefined ? board.keys() : [onlyFrom]) {
         const piece = board[from];
-        if (piece?.side !== turn) continue;
+        if (piece?.side !== turn || boss?.frozen.has(from)) continue;
         const { kind } = piece;
         if (kind === 'p') {
           const [dy, dx] = directions[turn];
@@ -85,20 +76,20 @@ const ChessMultiplayer = (() => {
             }
           };
           const one = this.offset(from, dy, dx);
-          if (one !== -1 && !board[one]) {
+          if (one !== -1 && !board[one] && !blocked(one)) {
             add(one);
             const two = this.offset(one, dy, dx);
-            if (piece.first && two !== -1 && !board[two]) add(two);
+            if (piece.first && two !== -1 && !board[two] && !blocked(two)) add(two);
           }
           for (const side of [-1, 1]) {
             const to = this.offset(from, dy + dx * side, dx + dy * side);
-            if (canAttack(board[to])) add(to);
+            if (canAttack(board[to]) && !blocked(to)) add(to);
           }
           continue;
         }
         for (const [dy, dx] of steps[kind]) {
           let to = this.offset(from, dy, dx);
-          while (to !== -1) {
+          while (to !== -1 && !blocked(to)) {
             const occupant = board[to];
             if (!occupant || canAttack(occupant)) options.push({ from, to });
             if (occupant || !sliding.has(kind)) break;
@@ -119,45 +110,21 @@ const ChessMultiplayer = (() => {
       return alive.length === 1 ? { type: 'winner', winner: alive[0] } : { type: 'active' };
     }
 
-    warnBoss(boss) {
-      const profile = bosses[boss.id];
-      const enraged = profile.rage && boss.hp * 2 <= boss.maxHp;
-      const attacks = Math.floor(boss.ply / (this.sides.length * 2));
-      const pattern = profile.patterns[attacks % profile.patterns.length];
-      const range = profile.range + Number(Boolean(enraged));
-      const danger = new Set();
-      const add = (dy, dx) => {
-        const index = this.offset(boss.index, dy, dx);
-        if (index !== -1) danger.add(index);
-      };
-      if (pattern === 'ring') {
-        for (let side = -range; side <= range; side++) {
-          add(-range, side);
-          add(range, side);
-          add(side, -range);
-          add(side, range);
-        }
-      } else {
-        const rays = pattern === 'cross' ? straight : pattern === 'diagonal' ? diagonal : adjacent;
-        for (const [dy, dx] of rays) {
-          for (let distance = 1; distance <= range; distance++) add(dy * distance, dx * distance);
-        }
-      }
-      if (enraged) for (const [dy, dx] of adjacent) add(dy, dx);
-      boss.danger = danger;
-      boss.pattern = (enraged ? '격노 · ' : '') + patternNames[pattern];
-    }
-
     play(from, to, promotion) {
       if (this.status().type !== 'active' || !this.moves(from).some(move => move.to === to && move.promotion === promotion)) return null;
       const before = this.position;
       const board = before.board.slice();
       const moving = board[from];
       const target = board[to];
-      const boss = before.boss && { ...before.boss, ply: before.boss.ply + 1 };
-      const damage = target?.kind === 'boss' ? Math.min(boss.hp, bossDamage[moving.kind]) : 0;
-      if (damage) boss.hp -= damage;
-      const stayed = damage > 0 && boss.hp > 0;
+      let boss = before.boss && { ...before.boss };
+      const hitBoss = target?.kind === 'boss';
+      const absorbed = hitBoss ? Math.min(boss.shield, bossDamage[moving.kind]) : 0;
+      const damage = hitBoss ? Math.min(boss.hp, bossDamage[moving.kind] - absorbed) : 0;
+      if (hitBoss) {
+        boss.shield -= absorbed;
+        boss.hp -= damage;
+      }
+      const stayed = hitBoss && boss.hp > 0;
       const captured = stayed ? null : target;
       const eliminated = [];
       let alive = [...before.alive];
@@ -175,23 +142,12 @@ const ChessMultiplayer = (() => {
       }
       if (captured?.kind === 'k') remove(captured.side);
 
-      let bossStrike;
-      if (boss?.hp) {
-        const charge = boss.ply % (this.sides.length * 2);
-        if (charge === 0) {
-          bossStrike = boss.danger;
-          const lostKings = new Set();
-          for (const index of bossStrike) {
-            if (board[index]?.kind === 'k') lostKings.add(board[index].side);
-            board[index] = null;
-          }
-          for (const side of lostKings) remove(side);
-          boss.danger = new Set();
-          boss.pattern = null;
-        } else if (charge === this.sides.length) this.warnBoss(boss);
-      } else if (boss) {
-        boss.danger = new Set();
-        boss.pattern = null;
+      let bossAction;
+      if (boss) {
+        const result = bossRules.advance(this, boss, board);
+        boss = result.boss;
+        bossAction = result.event;
+        for (const side of result.lostKings) remove(side);
       }
 
       let turn = before.turn;
@@ -206,11 +162,12 @@ const ChessMultiplayer = (() => {
       }
       this.position = { board, turn: alive.length === 1 ? alive[0] : turn, alive };
       if (boss) this.position.boss = boss;
-      const san = damage ? this.name(from) + ' → 보스 · 피해 ' + damage
+      const san = hitBoss ? this.name(from) + ' → 보스 · 피해 ' + damage + (absorbed ? ' · 방어 ' + absorbed : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
-      if (damage) record.bossDamage = damage;
-      if (bossStrike) record.bossStrike = bossStrike;
+      if (hitBoss) record.bossDamage = damage;
+      if (bossAction) record.bossAction = bossAction;
+      if (bossAction?.strike) record.bossStrike = bossAction.strike;
       this.history.push(record);
       return record;
     }
@@ -253,6 +210,13 @@ const ChessMultiplayer = (() => {
         Math.abs(index % this.size - boss.index % this.size),
       );
       const king = board.findIndex(unit => unit?.side === turn && unit.kind === 'k');
+      const royalDanger = new Set(boss.danger);
+      if ((boss.ply + 1) % this.sides.length === 0) {
+        for (const [index, unit] of board.entries()) {
+          if (unit?.kind !== 'soldier') continue;
+          for (const [dy, dx] of straight) royalDanger.add(this.offset(index, dy, dx));
+        }
+      }
       const strikingNext = (boss.ply + 1) % (this.sides.length * 2) === 0;
       let best;
       let bestScore = -Infinity;
@@ -261,12 +225,14 @@ const ChessMultiplayer = (() => {
         const { from, to } = move;
         const unit = board[from];
         const damage = to === boss.index ? bossDamage[unit.kind] : 0;
-        if (damage >= boss.hp) return move;
+        if (damage >= boss.hp + boss.shield) return move;
         const destination = damage ? from : to;
         const kingAfter = from === king ? destination : king;
-        const risk = Number(boss.danger.has(kingAfter)) * 90
+        const soldier = board[to]?.kind === 'soldier';
+        const threatenedBySoldier = kingAfter >= 0 && !soldier && royalDanger.has(kingAfter);
+        const risk = (boss.danger.has(kingAfter) || threatenedBySoldier ? 90 : 0)
           + (boss.danger.has(destination) ? value[unit.kind] * (strikingNext ? 2.5 : .9) : 0);
-        let score = damage * 5 + (distance(from) - distance(destination)) * 1.6 - risk;
+        let score = damage * 5 + Number(soldier) * 23 + (distance(from) - distance(destination)) * 1.6 - risk;
         if (!damage && unit.kind !== 'k') {
           const after = board.slice();
           after[from] = null;
@@ -292,6 +258,6 @@ const ChessMultiplayer = (() => {
   }
 
   return { MultiChess, bosses, bossDamage };
-})();
+})(typeof module === 'undefined' ? ChessBosses : require('./bosses.js'));
 
 if (typeof module !== 'undefined') module.exports = ChessMultiplayer;
