@@ -311,11 +311,11 @@ test('the hydra freezes a chosen piece for one cycle and later heals its wounds'
   assert.equal(game.position.boss.hp, hp + 6);
 });
 
-test('each boss has a distinct phase-two openings and healing cannot revert an unlocked phase', () => {
+test('single bosses have distinct phase-two openings and healing cannot revert an unlocked phase', () => {
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const rules = require('../dist/bosses');
-  assert.equal(Object.keys(bosses).length, 10);
-  for (const [id, profile] of Object.entries(bosses)) {
+  assert.equal(Object.keys(bosses).length, 11);
+  for (const [id, profile] of Object.entries(bosses).filter(([id]) => id !== 'glitch')) {
     const game = new MultiChess(2, { boss: id });
     const { boss, board } = game.position;
     assert.equal(boss.phase, 1);
@@ -332,8 +332,8 @@ test('each boss has a distinct phase-two openings and healing cannot revert an u
 test('all-boss mode fields every boss, warns multiple attacks and requires all bosses to fall', () => {
   const { MultiChess, bosses } = require('../dist/multiplayer');
   const game = new MultiChess(2, { boss: 'all' });
-  assert.equal(game.position.boss.units.length, Object.keys(bosses).length);
-  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 34);
+  assert.equal(game.position.boss.units.length, Object.keys(bosses).length + 9);
+  assert.equal(game.position.board.filter(unit => unit?.kind === 'boss').length, 284);
   const step = () => {
     const move = game.moves().find(option => game.position.board[option.to]?.kind !== 'boss');
     return game.play(move.from, move.to, move.promotion);
@@ -357,7 +357,7 @@ test('all-boss mode fields every boss, warns multiple attacks and requires all b
   const hit = game.play(open, target.index);
   assert.equal(hit.bossDefeated, target.id);
   assert.equal(game.status().type, 'active');
-  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, Object.keys(bosses).length - 1);
+  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, Object.keys(bosses).length + 8);
   assert.ok(game.undo());
   assert.equal(game.position.board[target.index].kind, 'boss');
 });
@@ -597,4 +597,80 @@ test('seven-player boss arenas preserve every army and the complete giant footpr
     if (id === 'otter') assert.equal(boss.cells.length, 25);
     assert.equal(game.status().type, 'active');
   }
+});
+
+test('the Glitch Boss fields ten distinct 5×5 hands on a playable board without replacing player pieces', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  for (const count of [2, 3, 4, 7]) {
+    const game = new MultiChess(count, { boss: 'glitch' });
+    const { boss, board } = game.position;
+    assert.equal(boss.units.length, 10);
+    assert.equal(new Set(boss.units.map(unit => unit.key)).size, 10);
+    for (const hand of boss.units) {
+      assert.equal(hand.cells.length, 25);
+      assert.ok(hand.cells.every(index => index >= 0 && board[index]?.key === hand.key));
+    }
+    assert.equal(board.filter(unit => unit && unit.side !== 'boss').length, count * 16);
+  }
+});
+
+test('destroying one hand removes only that 25-square body and the encounter continues', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const hand = boss.units[0];
+  const edge = hand.cells[0];
+  const from = game.offset(edge, -1, 0);
+  board[from] = { side: 'w', kind: 'q' };
+  hand.hp = 1;
+  assert.equal(game.play(from, edge).bossDefeated, 'glitch');
+  assert.equal(game.position.boss.units.filter(unit => unit.hp).length, 9);
+  assert.equal(game.position.board.filter(unit => unit?.key === hand.key).length, 0);
+  assert.equal(game.position.board.filter(unit => unit?.id === 'glitch').length, 225);
+  assert.equal(game.status().type, 'active');
+  assert.ok(game.undo());
+  assert.equal(game.position.board.filter(unit => unit?.key === hand.key).length, 25);
+});
+
+test('the Dark Demon appears with a telegraphed laser, fires on that line and disappears', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const beat = rules.interval(game, boss);
+  const first = rules.advance(game, { ...boss, ply: beat * 5 - 1 }, board).boss;
+  assert.ok(first.apparition);
+  assert.equal(board[first.apparition.index].id, 'demon');
+  const laser = first.intents.find(intent => intent.kind === 'demonLaser');
+  assert.ok(laser.cells.length > 0);
+  const victim = laser.cells.find(index => !board[index]);
+  board[victim] = { side: 'w', kind: 'p' };
+  const after = rules.advance(game, { ...first, ply: beat * 6 - 1 }, board);
+  assert.ok(after.event.actions.some(action => action.kind === 'demonLaser' && action.strike.has(victim)));
+  assert.equal(board[victim], null);
+  assert.equal(after.boss.apparition, null);
+  assert.ok(!board.some(unit => unit?.id === 'demon'));
+});
+
+test('puppet strings force a piece to capture a teammate and a hand burst hits only marked cells', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const rules = require('../dist/bosses');
+  const game = new MultiChess(2, { boss: 'glitch' });
+  const { boss, board } = game.position;
+  const [first, second] = boss.units;
+  const from = game.cell(2, 4);
+  const to = game.cell(2, 5);
+  board[from] = { side: 'w', kind: 'n' };
+  board[to] = { side: 'b', kind: 'b' };
+  const thread = rules.plan(game, { ...first, spikes: boss.spikes }, board, 0);
+  assert.deepEqual(thread.orders[0], { from, to });
+  const burstCell = game.cell(2, 10);
+  board[burstCell] = { side: 'w', kind: 'p' };
+  const blast = rules.plan(game, { ...second, spikes: boss.spikes }, board, 0);
+  assert.ok(blast.cells.includes(burstCell));
+  const prior = { ...boss, ply: 1, intents: [{ ...thread, key: first.key }, { ...blast, key: second.key }] };
+  const result = rules.advance(game, prior, board);
+  assert.ok(result.event.actions.some(action => action.displaced?.some(move => move.captured.kind === 'b')));
+  assert.equal(board[to].kind, 'n');
+  assert.equal(board[burstCell], null);
 });

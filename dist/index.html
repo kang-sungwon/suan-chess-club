@@ -6,18 +6,19 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=seven-players">
+  <link rel="stylesheet" href="style.css?v=devil-hands">
   <script src="craft.js?v=craft-powers" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=ai-spectator" defer></script>
   <script src="rules.js?v=ai-spectator" defer></script>
   <script src="computer.js?v=ai-spectator" defer></script>
-  <script src="otter.js?v=seven-players" defer></script>
-  <script src="machine.js?v=seven-players" defer></script>
-  <script src="bosses.js?v=seven-players" defer></script>
-  <script src="multiplayer.js?v=seven-players" defer></script>
+  <script src="otter.js?v=devil-hands" defer></script>
+  <script src="machine.js?v=devil-hands" defer></script>
+  <script src="glitch.js?v=devil-hands" defer></script>
+  <script src="bosses.js?v=devil-hands" defer></script>
+  <script src="multiplayer.js?v=devil-hands" defer></script>
   <script src="duel.js?v=ai-spectator" defer></script>
-  <script src="game.js?v=seven-players" defer></script>
+  <script src="game.js?v=devil-hands" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -87,8 +88,10 @@
       <section id="boss-panel" class="boss-panel" aria-label="보스 대결 정보" hidden>
         <div id="boss-preview" class="boss-art" aria-hidden="true"></div>
         <div class="boss-panel-main">
-          <label for="boss-kind">보스 선택</label>
-          <select id="boss-kind"></select>
+          <div id="single-boss-picker"><div id="boss-choice" class="boss-selector">
+            <label for="boss-kind">보스 선택</label>
+            <select id="boss-kind"></select>
+          </div></div>
           <div class="boss-meter">
             <progress id="boss-health" aria-label="보스 체력"></progress>
             <span id="boss-hp"></span>
@@ -104,9 +107,10 @@
       </details>
       <section id="siege-panel" class="siege-panel" aria-label="보스 총공세 정보" hidden>
         <div class="siege-heading">
-          <h2>보스 총공세</h2>
+          <h2 id="siege-title">보스 총공세</h2>
           <span id="siege-remaining"></span>
         </div>
+        <div id="glitch-boss-picker"></div>
         <p id="siege-pattern" role="status"></p>
         <ul id="siege-roster" class="siege-roster"></ul>
       </section>

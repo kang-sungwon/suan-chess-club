@@ -21,9 +21,11 @@ const ChessMultiplayer = (bossRules => {
   class MultiChess {
     constructor(count, { boss = null } = {}) {
       const wide = count === 7;
-      const bossSize = boss === 'otter' ? 8 + count * 2 : boss === 'all' ? 10 + count * 2 : 0;
-      this.size = wide ? boardSizes[count] : Math.max(boardSizes[count], bossSize);
-      this.corner = wide ? 3 : (this.size - 8) / 2;
+      const corrupted = boss === 'glitch' || boss === 'all';
+      const bossSize = boss === 'otter' ? 8 + count * 2 : 0;
+      this.size = corrupted ? 26 : Math.max(boardSizes[count], bossSize);
+      const homeStart = (this.size - (wide ? 16 : 8)) / 2;
+      this.corner = corrupted ? 2 : homeStart;
       this.sides = sides.slice(0, count);
       this.history = [];
       const edge = this.size - 1;
@@ -39,8 +41,8 @@ const ChessMultiplayer = (bossRules => {
       const board = Array(this.size ** 2).fill(null);
       for (const side of this.sides) {
         for (const [column, kind] of [...armies].entries()) {
-          const [backRow, backFile] = homes[side](this.corner + column, 0);
-          const [pawnRow, pawnFile] = homes[side](this.corner + column, 1);
+          const [backRow, backFile] = homes[side](homeStart + column, 0);
+          const [pawnRow, pawnFile] = homes[side](homeStart + column, 1);
           board[backRow * this.size + backFile] = { side, kind };
           board[pawnRow * this.size + pawnFile] = { side, kind: 'p', first: true };
         }
@@ -48,8 +50,8 @@ const ChessMultiplayer = (bossRules => {
       this.position = { board, turn: 'w', alive: this.sides };
       if (boss) {
         this.position.boss = bossRules.start(this, boss);
-        for (const unit of this.position.boss.units ?? [this.position.boss]) {
-          for (const index of unit.cells) board[index] = { side: 'boss', kind: 'boss', id: unit.id };
+        for (const unit of bossRules.unitsOnBoard(this.position.boss)) {
+          for (const index of unit.cells) board[index] = { side: 'boss', kind: 'boss', id: unit.id, key: unit.key };
         }
       }
     }
@@ -133,6 +135,7 @@ const ChessMultiplayer = (bossRules => {
       const moving = board[from];
       const target = board[to];
       const hitBoss = target?.kind === 'boss';
+      const victim = hitBoss && bossRules.at(before.boss, to);
       const hit = hitBoss ? bossRules.damageBoss(before.boss, to, bossDamage[moving.kind], from, this.sides.length) : null;
       let boss = hit?.state ?? before.boss;
       const stayed = hitBoss && !hit.defeated;
@@ -148,7 +151,7 @@ const ChessMultiplayer = (bossRules => {
       };
 
       if (hit?.defeated) {
-        for (const index of bossRules.at(before.boss, to).cells) board[index] = null;
+        for (const index of victim.cells) board[index] = null;
       }
       if (!stayed) {
         board[from] = null;
@@ -184,7 +187,7 @@ const ChessMultiplayer = (bossRules => {
       }
       this.position = { board, turn: alive.length === 1 ? alive[0] : turn, alive };
       if (boss) this.position.boss = boss;
-      const san = hitBoss ? this.name(from) + ' → ' + bosses[target.id].name + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
+      const san = hitBoss ? this.name(from) + ' → ' + bossRules.bossLabel(victim) + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
       if (gearWarp) record.gearWarp = gearWarp;
@@ -229,12 +232,12 @@ const ChessMultiplayer = (bossRules => {
 
     chooseAgainstBoss() {
       const { board, turn, boss } = this.position;
-      const targets = (boss.units ?? [boss]).filter(unit => unit.hp > 0);
+      const targets = bossRules.unitsOnBoard(boss).filter(unit => unit.hp > 0);
       const targetSquares = new Map(targets.flatMap(unit => unit.cells.map(index => [index, unit])));
       const distance = index => Math.min(...targets.map(unit => Math.max(0, Math.max(
         Math.abs(Math.floor(index / this.size) - Math.floor(unit.index / this.size)),
         Math.abs(index % this.size - unit.index % this.size),
-      ) - (unit.id === 'otter' ? 2 : 0))));
+      ) - (unit.cells.length > 1 ? 2 : 0))));
       const king = board.findIndex(unit => unit?.side === turn && unit.kind === 'k');
       const royalDanger = new Set(boss.danger);
       const beat = bossRules.interval(this, boss);

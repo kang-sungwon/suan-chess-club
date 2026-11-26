@@ -122,7 +122,7 @@ function renderParty() {
       if (!marks.get(index)?.lethal) marks.set(index, intent);
     }
   }
-  const bossUnits = new Map((boss?.units ?? (boss ? [boss] : []))
+  const bossUnits = new Map(ChessBosses.unitsOnBoard(boss)
     .filter(unit => unit.hp).flatMap(unit => unit.cells.map(index => [index, unit])));
   const status = game.status();
   renderSpectatorControls(status);
@@ -139,6 +139,7 @@ function renderParty() {
   board.classList.add('party-board');
   board.classList.toggle('seven-player-board', game.sides.length === 7);
   board.classList.toggle('siege-board', Boolean(boss?.units));
+  board.classList.toggle('glitch-board', size === 26);
   board.classList.remove('fog-board');
   board.style.setProperty('--columns', size);
 
@@ -173,7 +174,9 @@ function renderParty() {
     tile.classList.toggle('reachable', options.has(index));
     tile.classList.toggle('capture', options.has(index) && Boolean(unit));
     tile.classList.toggle('boss-square', Boolean(bossHere));
-    tile.classList.toggle('boss-giant', bossHere?.id === 'otter');
+    tile.classList.toggle('boss-giant', Boolean(bossHere && bossHere.cells.length > 1));
+    tile.classList.toggle('devil-hand-tile', bossHere?.id === 'glitch');
+    tile.classList.toggle('dark-demon-tile', bossHere?.id === 'demon');
     tile.classList.toggle('boss-hit-cell', last?.bossDamage !== undefined && last.to === index);
     tile.classList.toggle('boss-threat', Boolean(danger));
     tile.classList.toggle('boss-marked', Boolean(marked));
@@ -186,7 +189,7 @@ function renderParty() {
     if (strikes.has(index)) tile.dataset.bossStrike = strikes.get(index);
     tile.setAttribute('aria-label', [
       coordinate,
-      bossHere ? ChessMultiplayer.bosses[bossHere.id].name + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
+      bossHere ? ChessBosses.bossLabel(bossHere) + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
         : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + pieceInfo[unit.kind][1],
       spike && '가시 장벽으로 이동 불가',
       frozen && '움직일 수 없는 기물',
@@ -198,9 +201,15 @@ function renderParty() {
     if (bossHere?.index === index) {
       const marker = element('span', 'boss-art');
       marker.dataset.boss = bossHere.id;
+      marker.dataset.bossKey = bossHere.key;
       marker.classList.toggle('boss-enraged', bossHere.phase === 2);
       marker.setAttribute('aria-hidden', 'true');
       tile.append(marker);
+      if (bossHere.number) {
+        const serial = element('span', 'devil-hand-number', String(bossHere.number));
+        serial.setAttribute('aria-hidden', 'true');
+        tile.append(serial);
+      }
     } else if (soldier) {
       const guard = element('span', 'boss-soldier', '♟');
       guard.setAttribute('aria-hidden', 'true');
@@ -261,7 +270,9 @@ function renderParty() {
     if (boss.units) renderSiegePanel(boss, active);
     else renderBossPanel(boss, active);
     updateText('mode-notice', boss.units
-      ? boss.units.length + '마리의 보스를 모두 쓰러뜨리세요. 살아 있는 보스 중 최대 둘이 한 번에 특수 기술을 써요.'
+      ? boss.id === 'glitch'
+        ? '5×5 크기의 악마손 10개를 모두 쓰러뜨리세요. 보라색 칸은 꼭두각시 실, 붉은 칸은 폭발이나 레이저 예고예요.'
+        : '보스와 손을 모두 쓰러뜨리세요. 어둠의 악마가 나타나면 레이저 경로를 확인하세요.'
       : boss.id === 'machine'
         ? '기계괴수는 한 수마다 움직여 기어를 남겨요. 기어를 밟으면 연결된 빈 기어로 이동해요.'
         : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
@@ -291,7 +302,7 @@ function describeBossAction(action) {
   if (!action) return '';
   return [
     action.title,
-    action.actions?.map(attack => ChessMultiplayer.bosses[attack.bossId].name + ' ' + describeBossAction(attack)).join(' / '),
+    action.actions?.map(attack => attack.bossName + ' ' + describeBossAction(attack)).join(' / '),
     action.spawned?.length && '군사 ' + action.spawned.length + '기 등장',
     action.soldiers?.length && '군사 ' + action.soldiers.length + '기 이동',
     action.frozen?.length && '기물 ' + action.frozen.length + '기 정지',
@@ -330,22 +341,25 @@ function renderBossPanel(boss, active) {
 
 function renderSiegePanel(boss, active) {
   const remaining = boss.units.filter(unit => unit.hp).length;
-  updateText('siege-remaining', remaining + '/' + boss.units.length + '마리 · HP ' + boss.hp + '/' + boss.maxHp);
-  const due = playerCount * 2 - boss.ply % (playerCount * 2);
-  const warnings = boss.intents.map(intent => ChessMultiplayer.bosses[intent.id].name + ' ' + intent.label);
+  const handFight = boss.id === 'glitch';
+  updateText('siege-title', handFight ? '악마손 전황' : '보스 총공세');
+  updateText('siege-remaining', remaining + '/' + boss.units.length + (handFight ? '개 · HP ' : '기 · HP ') + boss.hp + '/' + boss.maxHp);
+  const cycle = ChessBosses.interval(game, boss) * 2;
+  const due = cycle - boss.ply % cycle;
+  const warnings = boss.intents.map(intent => intent.bossName + ' ' + intent.label);
   const note = warnings.length ? warnings.join(' / ') + '까지 ' + due + '수'
     : describeBossAction(game.history.at(-1)?.bossAction) || '보스들이 다음 공격을 준비하고 있어요.';
   updateText('siege-pattern', active ? note : '');
   const roster = get('siege-roster');
-  roster.replaceChildren(...boss.units.map(unit => {
+  roster.replaceChildren(...ChessBosses.unitsOnBoard(boss).map(unit => {
     const card = element('li', 'siege-boss');
     card.classList.toggle('defeated', !unit.hp);
-    if (boss.intents.some(intent => intent.id === unit.id)) card.classList.add('preparing');
+    if (boss.intents.some(intent => intent.key === unit.key)) card.classList.add('preparing');
     const art = element('span', 'boss-art');
     art.dataset.boss = unit.id;
     art.setAttribute('aria-hidden', 'true');
     const text = element('div');
-    text.append(element('strong', '', ChessMultiplayer.bosses[unit.id].name), element('p', '', unit.hp
+    text.append(element('strong', '', ChessBosses.bossLabel(unit)), element('p', '', unit.hp
       ? 'HP ' + unit.hp + '/' + unit.maxHp + ' · ' + unit.phase + '페이즈' + (unit.shield ? ' · 방어 ' + unit.shield : '')
       : '격파'));
     card.append(art, text);
@@ -730,6 +744,9 @@ function renderSpectatorControls(status) {
 function render(changed = false) {
   const party = isParty();
   get('party-players').hidden = !party;
+  const bossChoiceHost = get(game.position.boss?.id === 'glitch' ? 'glitch-boss-picker' : 'single-boss-picker');
+  const bossChoiceControl = get('boss-choice');
+  if (bossChoiceControl.parentElement !== bossChoiceHost) bossChoiceHost.append(bossChoiceControl);
   get('boss-panel').hidden = !game.position.boss || Boolean(game.position.boss.units);
   get('siege-panel').hidden = !game.position.boss?.units;
   get('otter-skills').hidden = game.position.boss?.id !== 'otter';
@@ -743,7 +760,7 @@ function render(changed = false) {
     renderParty();
     return;
   }
-  board.classList.remove('party-board', 'siege-board', 'seven-player-board');
+  board.classList.remove('party-board', 'siege-board', 'seven-player-board', 'glitch-board');
   board.style.removeProperty('--columns');
   const moves = legalMoves(game.position);
   const status = game.status(moves);
@@ -1058,9 +1075,39 @@ function play(from, to, promotion, duelWinner) {
   finishMove(game.play(from, to, promotion, duelWinner));
 }
 
+function animateGlitchLine(from, to, kind) {
+  const { size } = game;
+  const visual = index => perspective === 'w' ? index : size ** 2 - 1 - index;
+  const start = visual(from);
+  const end = visual(to);
+  const dx = end % size - start % size;
+  const dy = Math.floor(end / size) - Math.floor(start / size);
+  const rotation = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
+  const ray = element('span', 'glitch-ray ' + kind);
+  ray.setAttribute('aria-hidden', 'true');
+  ray.style.left = (start % size + .5) * 100 / size + '%';
+  ray.style.top = (Math.floor(start / size) + .5) * 100 / size + '%';
+  ray.style.width = Math.hypot(dx, dy) * 100 / size + '%';
+  board.append(ray);
+  ray.animate([
+    { transform: rotation + ' scaleX(0)', opacity: 1 },
+    { transform: rotation + ' scaleX(1)', opacity: 1, offset: .42 },
+    { transform: rotation + ' scaleX(1)', opacity: 0 },
+  ], { duration: 440 }).onfinish = () => ray.remove();
+}
+
 function animateBossAction(action) {
   if (!action) return;
   for (const attack of action.actions ?? []) animateBossAction(attack);
+  if (action.kind === 'demonLaser') {
+    const cells = [...action.strike].sort((a, b) => a - b);
+    for (const target of [cells[0], cells.at(-1)]) {
+      if (target !== undefined) animateGlitchLine(action.origin, target, 'laser');
+    }
+  }
+  if (action.kind === 'puppetThread' || action.kind === 'threadStorm') {
+    for (const { from } of action.displaced) animateGlitchLine(action.origin, from, 'thread');
+  }
   const motion = action.movement ?? action.machineMove;
   if (motion) {
     const { from, to } = motion;
@@ -1103,10 +1150,9 @@ function finishMove(move) {
   if (isParty()) {
     if (!reducedMotion.matches) {
       if (hitBoss) {
-        const id = move.before.board[move.to].id;
-        const position = game.position.boss;
-        const unit = position.units?.find(boss => boss.id === id) ?? position;
-        if (!move.bossAction?.machineMove || id !== 'machine') animateBurst(unit.index, '.boss-art');
+        const token = move.before.board[move.to];
+        const unit = ChessBosses.unitsOnBoard(game.position.boss).find(boss => boss.key === token.key);
+        if (unit && (!move.bossAction?.machineMove || token.id !== 'machine')) animateBurst(unit.index, '.boss-art');
       } else if (move.gearWarp) {
         const { from, to } = move.gearWarp;
         animatePiece(squareAt(to)?.querySelector('.piece'), [
