@@ -2,10 +2,10 @@
 
 const ChessCapture = (() => {
   const tiers = [
-    { name: '일반', weight: 55, hp: 65, damage: 12, warning: 1600, color: '#a9d6aa' },
-    { name: '희귀', weight: 28, hp: 105, damage: 17, warning: 1350, color: '#9cdafa' },
-    { name: '영웅', weight: 13, hp: 155, damage: 22, warning: 1110, color: '#e3affe' },
-    { name: '전설', weight: 4, hp: 215, damage: 28, warning: 930, color: '#ffce74' },
+    { name: '일반', weight: 55, hp: 112, damage: 23, warning: 1100, counter: 950, waves: [2, 2], color: '#a9d6aa' },
+    { name: '희귀', weight: 28, hp: 165, damage: 29, warning: 940, counter: 810, waves: [2, 3], color: '#9cdafa' },
+    { name: '영웅', weight: 13, hp: 225, damage: 35, warning: 840, counter: 720, waves: [3, 3], color: '#e3affe' },
+    { name: '전설', weight: 4, hp: 295, damage: 42, warning: 780, counter: 610, waves: [3, 4], color: '#ffce74' },
   ];
   const straight = distance => [[0, distance], [0, -distance], [distance, 0], [-distance, 0]];
   const diagonal = distance => [[distance, distance], [-distance, distance], [distance, -distance], [-distance, -distance]];

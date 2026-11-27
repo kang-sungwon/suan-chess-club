@@ -28,6 +28,15 @@ const ChessDog = (() => {
     ['쌍발 교차', (cell, target) => x(cell) === x(target) || y(cell) === y(target)],
     ['균열 발자국', (cell, target) => (x(cell) + y(cell)) % 2 === (x(target) + y(target)) % 2],
   ];
+  const capturePatterns = [
+    patterns[0], patterns[1],
+    ['지면 강타', (cell, target) => distance(cell, target) <= 1],
+    patterns[3], patterns[4],
+    ['세로 돌진', (cell, target) => Math.abs(x(cell) - x(target)) <= 1],
+    ['가로 돌진', (cell, target) => Math.abs(y(cell) - y(target)) <= 1],
+    ['대각선 습격', (cell, target) => Math.abs(x(cell) - x(target)) === Math.abs(y(cell) - y(target))],
+  ];
+  const waveCount = state => state.animal?.waves[state.phase - 1] ?? 1;
 
   function follow(game, move, availableMoves) {
     const { history, position } = game;
@@ -58,15 +67,16 @@ const ChessDog = (() => {
     const roster = Object.entries(weapons).filter(([id]) => kinds.has(id)).map(([id, [icon, name, damage]]) => ({ id, icon, name, damage }));
     if (!roster.length) roster.push({ id: 'k', icon: '♚', name: '킹 · 왕실 반격', damage: 25 });
     const hp = animal?.hp ?? 145;
-    const state = { roster, fighter: 0, health: 100, maxHp: hp, hp, cell: 17, round: 0, phase: 1, animal };
+    const state = { roster, fighter: 0, health: 100, maxHp: hp, hp, cell: 17, attack: 0, wave: 1, phase: 1, animal };
     warn(state);
     return state;
   }
 
   function warn(state) {
-    const pool = state.phase === 1 ? 3 : patterns.length;
-    const offset = state.animal ? state.animal.id.charCodeAt(0) % pool : 0;
-    const [name, hits] = patterns[(state.round + offset) % pool];
+    const { animal, phase } = state;
+    const pool = animal ? Math.min(capturePatterns.length, 3 + animal.tier + (phase - 1) * 2) : phase === 1 ? 3 : patterns.length;
+    const offset = animal?.id.charCodeAt(0) ?? 0;
+    const [name, hits] = (animal ? capturePatterns : patterns)[(state.attack++ + offset) % pool];
     state.stage = 'warning';
     state.name = name;
     state.hazards = cells.filter(cell => hits(cell, state.cell));
@@ -79,9 +89,14 @@ const ChessDog = (() => {
       if (state.hazards.includes(state.cell)) state.health = Math.max(0, state.health - damage);
       state.stage = state.health ? 'impact' : 'lost';
     } else if (state.stage === 'impact') {
-      state.stage = 'counter';
+      if (state.wave < waveCount(state)) {
+        state.wave++;
+        warn(state);
+      } else {
+        state.stage = 'counter';
+      }
     } else if (state.stage === 'counter') {
-      state.round++;
+      state.wave = 1;
       warn(state);
     }
   }
@@ -152,10 +167,13 @@ const ChessDog = (() => {
 
     function showStage() {
       clearTimeout(timer);
+      const { animal, phase } = state;
+      const chain = animal ? '연속 공격 ' + state.wave + '/' + waveCount(state) + ' · ' : '';
+      const counterTime = animal ? animal.counter - (phase === 2 ? 100 : 0) : 1450;
       const messages = {
-        warning: state.name + ' 예고 · 표시된 칸을 피하세요!',
-        impact: state.name + '!',
-        counter: '지금 반격하세요!',
+        warning: chain + state.name + ' 예고 · 표시된 칸을 피하세요!',
+        impact: chain + state.name + '!',
+        counter: animal ? '지금 반격! ' + counterTime / 1000 + '초' : '지금 반격하세요!',
         won: state.animal ? owner + ' 팀이 새 동료를 얻었어요!' : '연합 승리! 거대한 강아지가 진정했어요.',
         lost: state.animal ? '동물이 달아났어요. 체스 대국을 이어가세요.' : '연합 패배. 체스판으로 돌아갈 수 있어요.',
       };
@@ -165,14 +183,14 @@ const ChessDog = (() => {
         end.focus();
         return;
       }
-      const warning = (state.animal?.warning ?? 1150) - (state.phase === 2 ? 300 : 0);
-      const duration = ({ warning, impact: 330, counter: 1450 })[state.stage];
+      const warning = (animal?.warning ?? 1150) - (phase === 2 ? animal ? 130 : 300 : 0);
+      const duration = ({ warning, impact: animal ? 230 : 330, counter: counterTime })[state.stage];
       timer = setTimeout(() => {
-        if (automatic && state.stage === 'warning') dodge(state);
+        if (automatic && state.stage === 'warning' && (!animal || Math.random() >= .04 + animal.tier * .025)) dodge(state);
         if (automatic && state.stage === 'counter' && counter()) return;
         advance(state);
         showStage();
-      }, automatic && state.animal ? duration * .55 : duration);
+      }, automatic && animal ? duration * .55 : duration);
     }
 
     function counter() {
@@ -223,7 +241,7 @@ const ChessDog = (() => {
         move(directions[event.code]);
       } else if (event.code === 'Space' && event.target === field && !automatic) {
         event.preventDefault();
-        counter();
+        if (!state.animal || !event.repeat) counter();
       }
     });
     dialog.addEventListener('click', event => {
@@ -260,7 +278,9 @@ const ChessDog = (() => {
       animalPortrait.hidden = !animal;
       animalPortrait.textContent = animal?.icon ?? '';
       find('dog-controls').hidden = automatic;
-      find('dog-instructions').textContent = automatic ? 'AI가 기물 연합을 조종하고 있어요.' : '방향키·WASD로 피하고, 스페이스바로 반격하세요.';
+      find('dog-instructions').textContent = automatic ? 'AI가 기물을 조종하고 있어요.'
+        : animal ? '방향키·WASD로 연속 공격을 피하세요. 반격 신호가 뜨면 스페이스바를 누르세요.'
+          : '방향키·WASD로 피하고, 스페이스바로 반격하세요.';
       dialog.showModal();
       field.focus();
       showStage();

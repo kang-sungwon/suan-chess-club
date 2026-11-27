@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { Chess, legalMoves, square } = require('../dist/rules');
 const { MultiChess } = require('../dist/multiplayer');
 const capture = require('../dist/capture');
+const arena = require('../dist/dog');
 
 test('only the animal capturer receives a companion, and undo removes the reward', () => {
   const game = new Chess(undefined, { capture: true, random: () => 0 });
@@ -53,7 +54,49 @@ test('a companion grants its owner a legal extra move and enters cooldown only w
 
 test('rarity changes boss durability and gives higher tiers shorter warnings', () => {
   const tiers = capture.tiers;
+  assert.ok(tiers[0].hp >= 110 && tiers[0].damage >= 23 && tiers[0].warning <= 1100);
   assert.ok(tiers.every((tier, index) => !index || (
     tier.hp > tiers[index - 1].hp && tier.warning < tiers[index - 1].warning && tier.damage > tiers[index - 1].damage
+    && tier.counter < tiers[index - 1].counter
   )));
+});
+
+test('capture bosses chain warnings before a counter and legendary phase two has four attacks', () => {
+  const legendary = arena.create(['Q'], capture.animals.dragon);
+  const usual = arena.create(['Q'], capture.animals.rabbit);
+  const classicDog = arena.create(['Q']);
+  function completeAttack(state) {
+    const from = state.cell;
+    arena.dodge(state);
+    const distance = Math.abs(from % 7 - state.cell % 7) + Math.abs(Math.floor(from / 7) - Math.floor(state.cell / 7));
+    assert.ok(distance <= 2);
+    arena.advance(state);
+    assert.equal(state.stage, 'impact');
+    assert.equal(arena.strike(state), false);
+    arena.advance(state);
+  }
+  completeAttack(classicDog);
+  assert.equal(classicDog.stage, 'counter');
+  completeAttack(usual);
+  assert.equal(usual.stage, 'warning');
+  assert.equal(arena.strike(usual), false);
+  completeAttack(usual);
+  assert.equal(usual.stage, 'counter');
+
+  for (let turn = 0; turn < 5; turn++) {
+    for (let hit = 0; hit < 3; hit++) {
+      assert.equal(legendary.stage, 'warning');
+      completeAttack(legendary);
+    }
+    assert.equal(legendary.stage, 'counter');
+    assert.equal(arena.strike(legendary), true);
+    arena.advance(legendary);
+  }
+  assert.equal(legendary.phase, 2);
+  for (let hit = 0; hit < 4; hit++) {
+    assert.equal(legendary.stage, 'warning');
+    completeAttack(legendary);
+  }
+  assert.equal(legendary.stage, 'counter');
+  assert.equal(legendary.health, 100);
 });
