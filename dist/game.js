@@ -3,6 +3,14 @@
 const { Chess, colorOf, legalMoves, legalFusions, legalPowers, craftHp, holeFalls, name, opposite } = ChessRules;
 const get = id => document.getElementById(id);
 const board = get('board');
+const boardFrame = board.closest('.board-frame');
+const zoomOut = get('board-zoom-out');
+const zoomReset = get('board-zoom-reset');
+const zoomIn = get('board-zoom-in');
+const defaultZoom = 100;
+const maxZoom = 200;
+const zoomStep = 25;
+let boardZoom = defaultZoom;
 const squareAt = index => board.querySelector('[data-index="' + index + '"]');
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const modePicker = get('game-mode');
@@ -902,7 +910,21 @@ function render(changed = false) {
   renderPlayer('bottom-player', perspective, status);
 }
 
-function focusSquare(index) {
+function setBoardZoom(percent) {
+  const centerX = (boardFrame.scrollLeft + boardFrame.clientWidth / 2) / board.offsetWidth;
+  const centerY = (boardFrame.scrollTop + boardFrame.clientHeight / 2) / board.offsetHeight;
+  boardZoom = percent;
+  board.style.setProperty('--board-scale', percent / defaultZoom);
+  boardFrame.classList.toggle('zoomed', percent !== defaultZoom);
+  boardFrame.scrollLeft = board.offsetWidth * centerX - boardFrame.clientWidth / 2;
+  boardFrame.scrollTop = board.offsetHeight * centerY - boardFrame.clientHeight / 2;
+  zoomOut.disabled = zoomReset.disabled = percent === defaultZoom;
+  zoomIn.disabled = percent === maxZoom;
+  zoomReset.textContent = percent + '%';
+  zoomReset.setAttribute('aria-label', '체스판 ' + percent + '%, 기본 크기로 되돌리기');
+}
+
+function focusSquare(index, reveal = false) {
   focusedSquare = index;
   const target = squareAt(index);
   const previous = board.querySelector('[tabindex="0"]');
@@ -910,6 +932,15 @@ function focusSquare(index) {
   if (!target) return;
   target.tabIndex = 0;
   target.focus({ preventScroll: true });
+  if (!reveal) return;
+  const square = target.getBoundingClientRect();
+  const frame = boardFrame.getBoundingClientRect();
+  const left = frame.left + boardFrame.clientLeft;
+  const top = frame.top + boardFrame.clientTop;
+  boardFrame.scrollBy(
+    Math.min(0, square.left - left) + Math.max(0, square.right - left - boardFrame.clientWidth),
+    Math.min(0, square.top - top) + Math.max(0, square.bottom - top - boardFrame.clientHeight),
+  );
 }
 
 function moveTransform(from, to) {
@@ -1418,6 +1449,10 @@ function selectSquare(index) {
   }
 }
 
+zoomOut.addEventListener('click', () => setBoardZoom(boardZoom - zoomStep));
+zoomReset.addEventListener('click', () => setBoardZoom(defaultZoom));
+zoomIn.addEventListener('click', () => setBoardZoom(boardZoom + zoomStep));
+
 board.addEventListener('click', event => {
   const target = event.target.closest('.square');
   if (!target) return;
@@ -1446,7 +1481,7 @@ board.addEventListener('keydown', event => {
     if (y < 0 || y >= size || x < 0 || x >= size) return;
   } while (isParty() && game.cell(y, x) === -1);
   const next = y * size + x;
-  focusSquare(perspective === 'w' ? next : last - next);
+  focusSquare(perspective === 'w' ? next : last - next, true);
 });
 
 get('promotion-options').addEventListener('click', event => {

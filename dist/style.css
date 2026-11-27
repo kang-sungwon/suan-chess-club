@@ -101,7 +101,7 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   font-size: .875rem;
   line-height: 1.5;
 }
-.mode-notice:has(+ .player + .board-frame .rock-warning) {
+.mode-notice:has(~ .board-frame .rock-warning) {
   color: #ffe3ab;
   background: #382d21;
   border-color: #765c3c;
@@ -135,15 +135,33 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
 }
 .captures .piece { font-size: 1.22rem; width: .87em; }
 
+.board-zoom {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.board-zoom #board-zoom-reset {
+  min-width: 62px;
+  font-variant-numeric: tabular-nums;
+}
 .board-frame {
   border: 5px solid #405344;
   border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 13px 34px #0b100b65;
 }
+.board-frame.zoomed {
+  max-height: min(72vh, 670px);
+  overflow: auto;
+}
 .board {
+  --board-min: 0px;
+  --board-scale: 1;
   position: relative;
   display: grid;
+  width: calc(100% * var(--board-scale));
+  min-width: calc(var(--board-min) * var(--board-scale));
   grid-template-columns: repeat(8, minmax(0, 1fr));
   grid-template-rows: repeat(8, minmax(0, 1fr));
   aspect-ratio: 1;
@@ -983,7 +1001,7 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .piece.yellow { color: #ffcb3f; -webkit-text-stroke: .7px #613d0b; text-shadow: 0 1px 2px #57390e; }
 .piece.purple { color: #862e9f; -webkit-text-stroke: .7px #f3d5ff; text-shadow: 0 1px 2px #401451; }
 .board-frame:has(.seven-player-board) { overflow: auto; }
-.board.seven-player-board { min-width: 462px; }
+.board.seven-player-board { --board-min: 462px; }
 .seven-player-board .square .piece { font-size: calc(70cqw / var(--columns)); }
 .seven-player-board .coord { font-size: .48rem; }
 .seven-player-board .rank { top: 1px; left: 2px; }
@@ -994,7 +1012,7 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 }
 .boss-art[data-boss="demon"] { background-position: 100% 0; }
 .board-frame:has(.glitch-board) { overflow: auto; }
-.board.glitch-board { min-width: 540px; }
+.board.glitch-board { --board-min: 540px; }
 .square.devil-hand-tile { background: #4f365a; }
 .square.devil-hand-tile.dark { background: #432b4e; }
 .square.dark-demon-tile { background: #2e112c; box-shadow: inset 0 0 0 2px #e95d90; }

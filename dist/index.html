@@ -6,7 +6,7 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=multiplayer-modes">
+  <link rel="stylesheet" href="style.css?v=board-zoom">
   <script src="craft.js?v=multiplayer-modes" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=multiplayer-modes" defer></script>
@@ -19,7 +19,7 @@
   <script src="bosses.js?v=demon-dimensions" defer></script>
   <script src="multiplayer.js?v=multiplayer-modes" defer></script>
   <script src="duel.js?v=multiplayer-modes" defer></script>
-  <script src="game.js?v=multiplayer-modes" defer></script>
+  <script src="game.js?v=board-zoom" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -122,6 +122,11 @@
         <button type="button" id="spectator-step" disabled>한 수 보기</button>
       </div>
       <div class="player" id="top-player"></div>
+      <div class="board-zoom" role="group" aria-label="체스판 확대·축소">
+        <button type="button" id="board-zoom-out" aria-label="체스판 축소" disabled>−</button>
+        <button type="button" id="board-zoom-reset" aria-label="체스판 100%, 기본 크기로 되돌리기" disabled>100%</button>
+        <button type="button" id="board-zoom-in" aria-label="체스판 확대">+ 확대</button>
+      </div>
       <div class="board-frame">
         <div id="board" class="board" aria-label="체스판. 방향키로 칸을 이동합니다"></div>
       </div>
