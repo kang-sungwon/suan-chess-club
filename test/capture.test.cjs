@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { Chess, legalMoves, square } = require('../dist/rules');
 const { MultiChess } = require('../dist/multiplayer');
 const capture = require('../dist/capture');
-const arena = require('../dist/dog');
+const ball = require('../dist/capture-ball');
 
 test('only the animal capturer receives a companion, and undo removes the reward', () => {
   const game = new Chess(undefined, { capture: true, random: () => 0 });
@@ -52,51 +52,44 @@ test('a companion grants its owner a legal extra move and enters cooldown only w
   assert.equal(game.position.capture.companions.w[0].cooldown, 0);
 });
 
-test('rarity changes boss durability and gives higher tiers shorter warnings', () => {
-  const tiers = capture.tiers;
-  assert.ok(tiers[0].hp >= 110 && tiers[0].damage >= 23 && tiers[0].warning <= 1100);
-  assert.ok(tiers.every((tier, index) => !index || (
-    tier.hp > tiers[index - 1].hp && tier.warning < tiers[index - 1].warning && tier.damage > tiers[index - 1].damage
-    && tier.counter < tiers[index - 1].counter
-  )));
+test('100 distinct animals can be drawn and the two error monsters each appear on a random turn', () => {
+  const animals = Object.values(capture.animals);
+  assert.equal(animals.filter(animal => !animal.error).length, 100);
+  assert.equal(new Set(animals.map(animal => animal.name)).size, 102);
+  assert.equal(animals.filter(animal => animal.error).length, 2);
+
+  function appearances(random) {
+    const board = Array(64).fill(null);
+    let state = capture.create(random);
+    const result = [];
+    for (let ply = 1; ply <= 28; ply++) {
+      state = capture.advance(state, 'w');
+      const position = { board, capture: state };
+      const next = capture.follow(position, { to: 0 }, 'w', () => [{ to: 35 }], 8, random).state;
+      if (next.wild?.since === ply && capture.animals[next.wild.id].error) result.push([ply, next.wild.id]);
+      state = next;
+    }
+    return result;
+  }
+  assert.deepEqual(appearances(() => 0), [[4, 'error-mirror'], [9, 'error-static']]);
+  assert.deepEqual(appearances(() => .99), [[10, 'error-static'], [21, 'error-mirror']]);
 });
 
-test('capture bosses chain warnings before a counter and legendary phase two has four attacks', () => {
-  const legendary = arena.create(['Q'], capture.animals.dragon);
-  const usual = arena.create(['Q'], capture.animals.rabbit);
-  const classicDog = arena.create(['Q']);
-  function completeAttack(state) {
-    const from = state.cell;
-    arena.dodge(state);
-    const distance = Math.abs(from % 7 - state.cell % 7) + Math.abs(Math.floor(from / 7) - Math.floor(state.cell / 7));
-    assert.ok(distance <= 2);
-    arena.advance(state);
-    assert.equal(state.stage, 'impact');
-    assert.equal(arena.strike(state), false);
-    arena.advance(state);
-  }
-  completeAttack(classicDog);
-  assert.equal(classicDog.stage, 'counter');
-  completeAttack(usual);
-  assert.equal(usual.stage, 'warning');
-  assert.equal(arena.strike(usual), false);
-  completeAttack(usual);
-  assert.equal(usual.stage, 'counter');
+test('a clockwise gesture curves the throw and a precise spinning hit improves capture odds', () => {
+  const points = [{ x: 225, y: 343 }, { x: 180, y: 388 }, { x: 135, y: 343 }, { x: 180, y: 298 }, { x: 225, y: 343 }];
+  const rotation = points.slice(1).reduce((spin, point, index) => ball.rotate(spin, points[index], point), 0);
+  assert.equal(rotation, Math.PI * 2);
+  assert.equal(ball.path({ x: 180, y: 315 }, rotation), null);
+  const trajectory = ball.path({ x: 150, y: 237 }, rotation);
+  assert.ok(trajectory(.5).x > ball.path({ x: 150, y: 237 }, 0)(.5).x);
 
-  for (let turn = 0; turn < 5; turn++) {
-    for (let hit = 0; hit < 3; hit++) {
-      assert.equal(legendary.stage, 'warning');
-      completeAttack(legendary);
-    }
-    assert.equal(legendary.stage, 'counter');
-    assert.equal(arena.strike(legendary), true);
-    arena.advance(legendary);
-  }
-  assert.equal(legendary.phase, 2);
-  for (let hit = 0; hit < 4; hit++) {
-    assert.equal(legendary.stage, 'warning');
-    completeAttack(legendary);
-  }
-  assert.equal(legendary.stage, 'counter');
-  assert.equal(legendary.health, 100);
+  const animal = capture.animals.dragon;
+  const target = { ...trajectory(.65), radius: 41, ring: 17 };
+  const direct = ball.score(trajectory, target, animal, 0);
+  const curved = ball.score(trajectory, target, animal, rotation);
+  assert.equal(curved.precise, true);
+  assert.equal(curved.spinning, true);
+  assert.ok(curved.chance > direct.chance);
+  assert.ok(ball.score(trajectory, target, capture.animals.rabbit, 0).chance > direct.chance);
+  assert.equal(ball.score(trajectory, { ...target, x: target.x + 120 }, animal, rotation).chance, 0);
 });

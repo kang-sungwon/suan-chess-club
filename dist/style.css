@@ -239,12 +239,59 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   background: color-mix(in srgb, var(--animal-color), #2d3b34 25%);
   box-shadow: inset 0 0 0 3px #435043, inset 0 0 0 5px var(--animal-color);
 }
+.square.error-square {
+  background: repeating-linear-gradient(137deg, #29213e 0 7px, #3c2f52 7px 11px);
+  color: var(--animal-color);
+}
 .square .animal-token {
   z-index: 2;
   font-size: calc(73cqw / var(--columns, 8));
   line-height: 1;
   pointer-events: none;
 }
+.throw-dialog {
+  width: min(440px, calc(100% - 18px));
+  max-height: calc(100dvh - 18px);
+  padding: clamp(12px, 3vw, 18px);
+  border-color: var(--throw-accent, #b6c896);
+  background: #252d28;
+  color: #f8edda;
+}
+.throw-heading, .throw-meter, .throw-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.throw-heading { justify-content: space-between; margin-bottom: 9px; }
+.throw-dialog p { margin: 7px 0; }
+#throw-owner { margin: 0 0 3px; color: var(--throw-accent); font-size: .82rem; }
+#throw-balls { white-space: nowrap; color: #ffdb9c; font-size: .83rem; }
+#capture-field {
+  display: block;
+  width: min(100%, calc(53dvh * .878));
+  height: auto;
+  margin-inline: auto;
+  border: 1px solid #697761;
+  border-radius: 11px;
+  touch-action: none;
+  cursor: grab;
+  background:
+    radial-gradient(ellipse at 50% 31%, #adb57b56, transparent 53%),
+    linear-gradient(180deg, #26372e, #1d2c28 72%, #313b2a);
+}
+#capture-field:active { cursor: grabbing; }
+.error-encounter #capture-field {
+  background:
+    radial-gradient(ellipse at 50% 31%, #9478ca60, transparent 53%),
+    repeating-linear-gradient(173deg, #2b263c 0 10px, #252434 10px 14px);
+}
+.throw-meter { margin-top: 8px; color: #e7d1ff; font-size: .78rem; }
+.throw-meter progress { flex: 1; min-width: 0; accent-color: #dbb4fc; }
+#throw-status { color: #ffe0a4; font-weight: 700; font-size: .9rem; }
+#throw-help { font-size: .77rem; }
+.throw-controls button { min-height: 37px; min-width: 39px; padding-inline: 8px; }
+.throw-controls .primary { flex: 1; }
+#throw-exit { margin-top: 8px; min-height: 34px; padding-inline: 8px; font-size: .78rem; }
 .board.dog-rift {
   animation: dog-board-rift 1.25s forwards;
 }
@@ -693,20 +740,6 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 }
 .dog-arena[data-phase="2"] .dog-head i {
   background: radial-gradient(ellipse at 50% 63%, #fff6b6 0 22%, #f8ab62 28%, #553343 68%);
-}
-.animal-arena { border-color: var(--animal-color); }
-.animal-arena .dog-boss-scene {
-  place-items: center;
-  background: radial-gradient(ellipse, color-mix(in srgb, var(--animal-color), #302534 33%) 0%, #2e2734 71%);
-}
-.animal-portrait {
-  display: block;
-  font-size: clamp(58px, 15dvh, 112px);
-  line-height: 1;
-  filter: drop-shadow(0 6px 8px #251c2a);
-}
-.animal-arena[data-phase="2"] .animal-portrait {
-  filter: drop-shadow(0 0 12px #fa9f61);
 }
 .dog-health {
   display: grid;

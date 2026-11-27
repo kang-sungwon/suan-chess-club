@@ -857,7 +857,7 @@ const ChessRules = ((craftingRules, scpRules, captureRules) => {
       this.random = random;
       this.pvp = pvp || chaos;
       this.position = fromFen(fen);
-      if (capture) this.position.capture = captureRules.create();
+      if (capture) this.position.capture = captureRules.create(random);
       if (chaos) this.position.chaos = true;
       if (scp || chaos) this.position.scp = scpRules.start(scp ?? '096', this.position.board);
       if (walls || chaos) this.position = warnOfRocks(this.position, random);

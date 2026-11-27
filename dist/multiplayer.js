@@ -51,7 +51,7 @@ const ChessMultiplayer = ((bossRules, dimensions, captureRules) => {
         }
       }
       this.position = { board, turn: 'w', alive: this.sides };
-      if (mode === 'capture') this.position.capture = captureRules.create();
+      if (mode === 'capture') this.position.capture = captureRules.create(random);
       if (!boss && mode !== 'classic' && mode !== 'capture') {
         const arena = { competitive: true, ply: 0, frozen: new Map(), spikes: new Map() };
         arena.realm = dimensions.create(this, arena, board, 0, mode, scp);

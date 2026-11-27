@@ -66,6 +66,7 @@ let pendingPromotion = null;
 let boardEncounter = null;
 let selectedCompanion;
 const openDogArena = ChessDog.connect(get('dog-dialog'), { reducedMotion, onClose: closeBoardEncounter });
+const openCaptureBall = ChessCaptureBall.connect(get('throw-dialog'), closeBoardEncounter);
 
 const isParty = () => game instanceof ChessMultiplayer.MultiChess;
 const hasFog = () => mode === 'fog' || mode === 'chaos';
@@ -904,8 +905,8 @@ function renderCapturePanel() {
   const coordinate = wild ? (isParty() ? game.name(wild.index) : name(wild.index)) : '';
   const encounterAnimal = pending && ChessCapture.animals[pending.id];
   get('capture-locate').hidden = !wild;
-  updateText('capture-notice', pending ? colorName(pending.side) + '만 ' + encounterAnimal.name + ' 보스전에 들어가요.'
-    : wild ? wildAnimal.icon + ' ' + wildAnimal.rarity + ' · ' + wildAnimal.name + ' (' + coordinate + ') · 그 칸으로 이동해 잡으세요.'
+  updateText('capture-notice', pending ? colorName(pending.side) + '만 ' + encounterAnimal.name + '에게 캡처 볼을 던져요.'
+    : wild ? wildAnimal.icon + ' ' + wildAnimal.rarity + ' · ' + wildAnimal.name + ' (' + coordinate + ') · 그 칸으로 이동해 포획을 시작하세요.'
       : '한 수를 두면 새 동물이 나타나요.');
   get('capture-result').hidden = !result;
   if (result) {
@@ -917,7 +918,7 @@ function renderCapturePanel() {
   const canUse = roster.length && !pending && !computerTurn() && game.status().type === 'active';
   const controls = roster.map(({ id, cooldown }) => {
     const animal = ChessCapture.animals[id];
-    const control = element('button', '', animal.icon + ' ' + animal.skill + (cooldown ? ' · ' + cooldown + '턴' : ''));
+    const control = element('button', '', animal.icon + ' ' + animal.name + ' · ' + animal.skill + (cooldown ? ' · ' + cooldown + '턴' : ''));
     control.type = 'button';
     control.dataset.companion = id;
     control.title = '킹을 제외한 아군 기물이 ' + animal.detail + ' 이동해요.';
@@ -1446,6 +1447,7 @@ function appendDog(tile) {
 
 function appendAnimal(tile, animal) {
   tile.classList.add('animal-square');
+  tile.classList.toggle('error-square', Boolean(animal.error));
   tile.style.setProperty('--animal-color', animal.color);
   const icon = element('span', 'animal-token', animal.icon);
   icon.setAttribute('aria-hidden', 'true');
@@ -1462,19 +1464,18 @@ function beginBoardEncounter(move) {
   get('game-layout').inert = get('game-header').inert = true;
   renderDogNotice();
   renderCapturePanel();
+  const { animal } = move;
+  if (animal) {
+    setTimeout(() => openCaptureBall(ChessCapture.animals[animal.id], partyLabel(animal.side), isComputer(animal.side)),
+      reducedMotion.matches ? 0 : 240);
+    return;
+  }
   const visual = perspective === 'w' ? move.to : game.position.board.length - 1 - move.to;
   const size = game.size ?? 8;
   board.style.setProperty('--dog-x', (visual % size + .5) * 100 / size + '%');
   board.style.setProperty('--dog-y', (Math.floor(visual / size) + .5) * 100 / size + '%');
   board.classList.add('dog-rift');
-  const { animal } = move;
-  if (animal) {
-    const army = game.position.board.filter(unit => unit && (isParty() ? unit.side : colorOf(unit)) === animal.side);
-    const encounter = { animal: ChessCapture.animals[animal.id], owner: partyLabel(animal.side) };
-    setTimeout(() => openDogArena(army, isComputer(animal.side), encounter), reducedMotion.matches ? 250 : 900);
-  } else {
-    setTimeout(() => openDogArena(game.position.board, watching()), reducedMotion.matches ? 250 : 1250);
-  }
+  setTimeout(() => openDogArena(game.position.board, watching()), reducedMotion.matches ? 250 : 1250);
 }
 
 function closeBoardEncounter(result) {
