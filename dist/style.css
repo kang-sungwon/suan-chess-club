@@ -180,6 +180,54 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   container-type: inline-size;
   isolation: isolate;
 }
+.dog-notice {
+  margin-block: 6px;
+  border-color: #85632f;
+  color: #ffe6a6;
+  background: #373123;
+}
+.square .dog-token {
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 76%;
+  height: 76%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fce2a9, #eccc83a0 60%, transparent 72%);
+  font-size: calc(61cqw / var(--columns, 8));
+  pointer-events: none;
+}
+.board.dog-rift {
+  animation: dog-board-rift 1.25s forwards;
+}
+.dog-rift::before, .dog-rift::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: #cfadf6;
+  transform-origin: var(--dog-x) var(--dog-y);
+  pointer-events: none;
+  animation: dog-cracks 1.25s forwards;
+}
+.dog-rift::before {
+  clip-path: polygon(0 11%, 26% 32%, 30% 29%, var(--dog-x) var(--dog-y), 78% 69%, 82% 64%, 100% 78%, 82% 68%, 79% 75%, var(--dog-x) var(--dog-y), 30% 36%, 25% 36%);
+}
+.dog-rift::after {
+  background: #34213e;
+  clip-path: polygon(68% 0, 59% 23%, 65% 28%, var(--dog-x) var(--dog-y), 44% 65%, 36% 72%, 41% 82%, 31% 100%, 35% 83%, 29% 71%, 38% 62%, var(--dog-x) var(--dog-y), 59% 32%, 53% 24%);
+}
+@keyframes dog-board-rift {
+  20% { transform: translateX(-3px) rotate(-.35deg); }
+  37% { transform: translateX(3px) rotate(.35deg); }
+  64% { transform: translateX(-1px); }
+  to { filter: brightness(.34) saturate(.55); }
+}
+@keyframes dog-cracks {
+  from { opacity: 0; transform: scale(.08); }
+  44% { opacity: 1; transform: scale(1); }
+  to { opacity: .85; transform: scale(1.08); }
+}
 .board.fog-board::after {
   content: "";
   position: absolute;
@@ -517,6 +565,139 @@ dialog {
 dialog::backdrop { background: #0c140dbe; }
 dialog h2 { font-size: 1.2rem; }
 dialog p { color: var(--muted); margin: 8px 0 20px; }
+.dog-arena {
+  width: min(570px, calc(100% - 20px));
+  max-height: calc(100dvh - 20px);
+  padding: clamp(12px, 3vw, 22px);
+  background: #242027;
+  border-color: #806f81;
+  color: #fff0d6;
+}
+.dog-arena::backdrop { background: #130e1ac9; }
+.dog-heading, .dog-health label, .dog-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#dog-phase {
+  color: #ffd390;
+  font-size: .82rem;
+  white-space: nowrap;
+}
+.dog-boss-scene {
+  display: grid;
+  place-items: end center;
+  height: clamp(95px, 20dvh, 158px);
+  margin-block: 8px;
+  overflow: hidden;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse at 50% 100%, #b77a64 0%, #604252 42%, transparent 78%),
+    repeating-linear-gradient(130deg, #302534 0 17px, #352736 18px 20px);
+}
+.dog-portrait {
+  position: relative;
+  width: clamp(134px, 24vh, 202px);
+  height: 92%;
+  filter: drop-shadow(0 5px 10px #2b1325);
+}
+.dog-ear, .dog-head, .dog-collar { position: absolute; }
+.dog-ear {
+  top: 4%;
+  left: 3%;
+  width: 31%;
+  height: 70%;
+  border-radius: 52% 30% 48% 42%;
+  transform: rotate(19deg);
+  background: linear-gradient(103deg, #9f5a42, #62374a 82%);
+}
+.dog-ear:nth-child(2) { left: auto; right: 3%; transform: scaleX(-1) rotate(19deg); }
+.dog-head {
+  inset: 7% 17% 12%;
+  border-radius: 47% 47% 45% 45%;
+  background: radial-gradient(ellipse at 55% 12%, #ffe1a3, #c59065 62%, #ad6d56);
+}
+.dog-head i {
+  position: absolute;
+  top: 33%;
+  left: 24%;
+  width: 14%;
+  height: 20%;
+  border-radius: 48% 48% 45% 45%;
+  background: radial-gradient(circle at 65% 26%, #fff2b5 0 14%, #624056 18% 29%, #322638 35%);
+}
+.dog-head i:nth-child(2) { left: auto; right: 24%; }
+.dog-head b {
+  position: absolute;
+  inset: 54% 19% 4%;
+  border-radius: 47% 47% 50% 50%;
+  background: radial-gradient(ellipse at 50% 29%, #3b2b40 0 21%, #fbd6a1 25% 70%, #e4a979);
+}
+.dog-collar {
+  inset: auto 22% 0;
+  height: 12%;
+  border-radius: 30% 30% 40% 40%;
+  background: linear-gradient(90deg, #513c64 36%, #b790dc 48%, #513c64 64%);
+}
+.dog-arena[data-phase="2"] .dog-head {
+  background: radial-gradient(ellipse at 55% 12%, #ffdfa2, #c3777d 62%, #935063);
+}
+.dog-arena[data-phase="2"] .dog-head i {
+  background: radial-gradient(ellipse at 50% 63%, #fff6b6 0 22%, #f8ab62 28%, #553343 68%);
+}
+.dog-health {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.dog-health progress { display: block; width: 100%; accent-color: #de926d; }
+#dog-team-hp { accent-color: #b6cb8e; }
+.dog-arena p { margin: 7px 0; }
+#dog-status { min-height: 1.5em; color: #ffdc9c; font-weight: 700; }
+#dog-instructions { font-size: .82rem; }
+.dog-field {
+  display: grid;
+  grid-template: repeat(5, 1fr) / repeat(7, 1fr);
+  height: clamp(150px, 31dvh, 242px);
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid #746076;
+  border-radius: 8px;
+  background: #19161e;
+  outline-offset: 2px;
+}
+.dog-field > span { display: grid; place-items: center; min-height: 0; border-radius: 3px; background: #352c3d; }
+.dog-field > .dog-warning {
+  background: repeating-linear-gradient(132deg, #845a32 0 5px, #543946 5px 10px);
+  box-shadow: inset 0 0 0 1px #e8aa62;
+}
+.dog-field > .dog-impact { background: #de8d68; box-shadow: inset 0 0 8px #f9d49e; }
+.dog-fighter {
+  color: #fff0bd;
+  font: clamp(21px, 5dvh, 35px)/1 serif;
+  text-shadow: 0 1px 4px #332023;
+}
+.dog-shot {
+  position: fixed;
+  z-index: 2;
+  color: #ffec99;
+  font: 32px/1 serif;
+  text-shadow: 0 0 13px #eaa676;
+  pointer-events: none;
+}
+.dog-directions { display: flex; gap: 3px; }
+.dog-directions button { min-width: 32px; }
+#dog-counter { padding-inline: 8px; }
+#dog-exit { min-height: 34px; margin-top: 8px; padding-inline: 9px; font-size: .78rem; }
+@media (max-width: 350px) {
+  .dog-controls { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board.dog-rift, .dog-rift::before, .dog-rift::after { animation: none; }
+}
 .promotion-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .promotion-options button { display: grid; justify-items: center; gap: 5px; padding: 7px 2px; }
 .promotion-options .piece { font-size: 2.2rem; }

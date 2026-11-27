@@ -6,7 +6,7 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=match-settings">
+  <link rel="stylesheet" href="style.css?v=rift-dog">
   <script src="craft.js?v=multiplayer-modes" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=multiplayer-modes" defer></script>
@@ -19,10 +19,11 @@
   <script src="bosses.js?v=demon-dimensions" defer></script>
   <script src="multiplayer.js?v=multiplayer-modes" defer></script>
   <script src="duel.js?v=multiplayer-modes" defer></script>
-  <script src="game.js?v=match-settings" defer></script>
+  <script src="dog.js?v=rift-dog" defer></script>
+  <script src="game.js?v=rift-dog" defer></script>
 </head>
 <body>
-  <header class="masthead">
+  <header id="game-header" class="masthead">
     <div class="masthead-inner">
       <span class="brand-icon" aria-hidden="true">♞</span>
       <h1>체스 클럽</h1>
@@ -70,9 +71,10 @@
     </div>
   </header>
 
-  <main class="game-layout" aria-label="체스 대국">
+  <main id="game-layout" class="game-layout" aria-label="체스 대국">
     <section class="play-area" aria-label="체스판">
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
+      <p id="dog-notice" class="mode-notice dog-notice" role="status" hidden></p>
       <div id="scp-tools" class="scp-tools" hidden>
         <div id="scp-preview" class="scp-preview"></div>
         <div class="scp-settings">
@@ -162,6 +164,37 @@
       <button type="button" id="restart" class="primary">새 게임</button>
     </aside>
   </main>
+
+  <dialog id="dog-dialog" class="dog-arena" aria-labelledby="dog-title">
+    <header class="dog-heading">
+      <h2 id="dog-title">균열의 거대 강아지</h2>
+      <span id="dog-phase"></span>
+    </header>
+    <div class="dog-boss-scene" aria-hidden="true">
+      <div id="dog-portrait" class="dog-portrait">
+        <span class="dog-ear"></span><span class="dog-ear"></span>
+        <span class="dog-head"><i></i><i></i><b></b></span>
+        <span class="dog-collar"></span>
+      </div>
+    </div>
+    <div class="dog-health">
+      <div><label for="dog-boss-hp">거대 강아지 <span id="dog-boss-score"></span></label><progress id="dog-boss-hp" max="145"></progress></div>
+      <div><label for="dog-team-hp">기물 연합 <span id="dog-team-score"></span></label><progress id="dog-team-hp" max="100"></progress></div>
+    </div>
+    <p id="dog-status" role="status"></p>
+    <div id="dog-field" class="dog-field" tabindex="0" role="group" aria-label="강아지 보스전 조작"></div>
+    <p id="dog-instructions"></p>
+    <div id="dog-controls" class="dog-controls">
+      <div class="dog-directions" role="group" aria-label="기물 이동">
+        <button type="button" data-dog-direction="ArrowUp" aria-label="위로 이동">↑</button>
+        <button type="button" data-dog-direction="ArrowLeft" aria-label="왼쪽으로 이동">←</button>
+        <button type="button" data-dog-direction="ArrowDown" aria-label="아래로 이동">↓</button>
+        <button type="button" data-dog-direction="ArrowRight" aria-label="오른쪽으로 이동">→</button>
+      </div>
+      <button type="button" id="dog-counter" class="primary"></button>
+    </div>
+    <button type="button" id="dog-exit">기권하고 돌아가기</button>
+  </dialog>
 
   <dialog id="promotion-dialog" aria-labelledby="promotion-title">
     <h2 id="promotion-title">폰 승격</h2>

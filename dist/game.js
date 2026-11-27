@@ -63,6 +63,8 @@ let selection = null;
 let usingPower = false;
 let focusedSquare = 52;
 let pendingPromotion = null;
+let dogEncounter = null;
+const openDogArena = ChessDog.connect(get('dog-dialog'), { reducedMotion, onClose: closeDogArena });
 
 const isParty = () => game instanceof ChessMultiplayer.MultiChess;
 const hasFog = () => mode === 'fog' || mode === 'chaos';
@@ -170,6 +172,7 @@ function renderParty() {
     }
     const unit = position.board[index];
     const coordinate = game.name(index);
+    const dogHere = index === last?.dogSquare;
     const bossHere = bossUnits.get(index);
     const soldier = unit?.kind === 'soldier';
     const scpMinion = unit?.kind === 'scp-minion';
@@ -201,7 +204,7 @@ function renderParty() {
     tile.classList.toggle('selected', index === selection);
     tile.classList.toggle('last', last?.from === index || last?.to === index);
     tile.classList.toggle('reachable', options.has(index));
-    tile.classList.toggle('capture', options.has(index) && Boolean(unit));
+    tile.classList.toggle('capture', options.has(index) && Boolean(unit || dogHere));
     tile.classList.toggle('boss-square', Boolean(bossHere));
     tile.classList.toggle('boss-giant', Boolean(bossHere && bossHere.cells.length > 1));
     tile.classList.toggle('devil-hand-tile', bossHere?.id === 'glitch');
@@ -228,6 +231,7 @@ function renderParty() {
     if (strikes.has(index)) tile.dataset.bossStrike = strikes.get(index);
     tile.setAttribute('aria-label', [
       coordinate,
+      dogHere && '작은 강아지',
       bossHere ? ChessBosses.bossLabel(bossHere) + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
         : concealed ? '안개 속'
           : scpMinion ? 'SCP-' + unit.scp + ' 미니언 · ' + ChessDimensions.scpNotes[unit.scp]
@@ -246,8 +250,9 @@ function renderParty() {
       frozen && '움직일 수 없는 기물',
       gearNumber && '기어 ' + gearNumber + (gearExit !== -1 ? ' · ' + game.name(gearExit) + '로 순간이동' : ' · 연결 대기'),
       marked && marked.label + ' 예고',
-      options.has(index) && (bossHere ? '보스 공격 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
+      options.has(index) && (bossHere ? '보스 공격 가능' : dogHere ? '강아지 잡기 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
+    if (dogHere) appendDog(tile);
     if (unit?.side === position.turn && !frozen && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
     if (bossHere?.index === index) {
       const marker = element('span', 'boss-art');
@@ -553,6 +558,7 @@ function renderBoard(moves, status) {
     const warning = status.type === 'active' && falling?.has(index);
     const coordinate = name(index);
     const option = destinations.get(index);
+    const dogHere = index === last?.dogSquare;
     const hole = game.position.holes?.has(index);
     const risky = option && holeFalls(game.position, option).length > 0;
     const squareButton = element('button', 'square');
@@ -584,9 +590,10 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('scp-danger', Boolean(scpDanger));
     squareButton.classList.toggle('scp-affected', Boolean(last?.scpEffect?.cells.includes(index)));
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
-    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || spiderHere || option.capturedAt !== undefined)));
+    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || dogHere || spiderHere || option.capturedAt !== undefined)));
     const description = [
       coordinate,
+      dogHere && '작은 강아지',
       fogged && '안개 속',
       wall && '돌벽',
       hole && '구멍',
@@ -607,7 +614,7 @@ function renderBoard(moves, status) {
       fusions.has(index) && '합성 가능',
       powerTargets.has(index) && '능력 대상',
       stunTurns && (frozen ? 'SCP에 의해 다음 이동 정지' : '기절 ' + stunTurns + '턴 남음'),
-      option && (spiderHere ? '거미 잡기 가능' : '이동 가능'),
+      option && (dogHere ? '강아지 잡기 가능' : spiderHere ? '거미 잡기 가능' : '이동 가능'),
       risky && '이동하면 구멍에 빠짐',
     ].filter(Boolean);
     squareButton.setAttribute('aria-label', description.join(' '));
@@ -615,6 +622,7 @@ function renderBoard(moves, status) {
       squareButton.setAttribute('aria-pressed', String(index === selection));
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
+    if (dogHere) appendDog(squareButton);
     if (scpHere || scpSpill) {
       const marker = element('span', scpHere ? 'scp-token' : 'scp-spill');
       if (scpHere) {
@@ -861,6 +869,16 @@ function renderSpectatorControls(status) {
 
 function render(changed = false) {
   const party = isParty();
+  const lastMove = game.history.at(-1);
+  const dogNotice = get('dog-notice');
+  dogNotice.hidden = lastMove?.dogSquare === undefined && !lastMove?.dogResult && !dogEncounter;
+  if (!dogNotice.hidden) {
+    const target = lastMove?.dogSquare;
+    dogNotice.textContent = dogEncounter ? '체스판에 균열이 번지고 있어요!'
+      : target !== undefined ? '작은 강아지가 ' + (party ? game.name(target) : name(target)) + '에 나타났어요. 그 칸으로 이동하면 잡을 수 있어요.'
+        : lastMove.dogResult === 'won' ? '기물 연합이 거대 강아지를 진정시켰어요.'
+          : '균열이 닫혔어요. 체스 대국을 계속할 수 있어요.';
+  }
   get('party-players').hidden = !party;
   const bossChoiceHost = get(game.position.boss?.id === 'glitch' ? 'glitch-boss-picker' : 'single-boss-picker');
   const bossChoiceControl = get('boss-choice');
@@ -1327,6 +1345,7 @@ function animateBossAction(action) {
 
 function finishMove(move) {
   if (!move) return;
+  if (mode === 'classic') ChessDog.follow(game, move, dogLegalMoves);
   const hitBoss = move.bossDamage !== undefined && !move.bossDefeated;
   focusedSquare = move.realmMove?.portal?.to ?? move.realmFall ?? move.gearWarp?.to ?? move.portal?.to
     ?? (move.hit || move.power || hitBoss ? move.from : move.to);
@@ -1353,17 +1372,57 @@ function finishMove(move) {
       animateBossAction(move.bossAction);
     }
   } else animateMove(move);
+  if (move.dogCaptured) {
+    beginDogArena(move);
+    return;
+  }
+  scheduleComputer();
+}
+
+function appendDog(tile) {
+  const token = element('span', 'dog-token', '🐶');
+  token.setAttribute('aria-hidden', 'true');
+  tile.append(token);
+}
+
+function dogLegalMoves() {
+  return isParty() ? game.moves() : legalMoves(game.position);
+}
+
+function beginDogArena(move) {
+  clearTimeout(computerTimer);
+  dogEncounter = move;
+  get('game-layout').inert = get('game-header').inert = true;
+  get('dog-notice').hidden = false;
+  updateText('dog-notice', '체스판에 균열이 번지고 있어요!');
+  const visual = perspective === 'w' ? move.to : game.position.board.length - 1 - move.to;
+  const size = game.size ?? 8;
+  board.style.setProperty('--dog-x', (visual % size + .5) * 100 / size + '%');
+  board.style.setProperty('--dog-y', (Math.floor(visual / size) + .5) * 100 / size + '%');
+  board.classList.add('dog-rift');
+  setTimeout(() => openDogArena(game.position.board, watching()), reducedMotion.matches ? 250 : 1250);
+}
+
+function closeDogArena(result) {
+  dogEncounter.dogResult = result;
+  dogEncounter = null;
+  board.classList.remove('dog-rift');
+  get('game-layout').inert = get('game-header').inert = false;
+  render(true);
+  focusSquare(focusedSquare);
   scheduleComputer();
 }
 
 function canPlayComputer() {
-  return computerTurn() && !restartDialog.open && !recipeDialog.open && !get('duel-dialog').open
+  return computerTurn() && !dogEncounter && !restartDialog.open && !recipeDialog.open && !get('duel-dialog').open
     && game.status().type === 'active';
 }
 
 function playComputer() {
   if (!canPlayComputer()) return;
-  const move = isParty() ? game.choose() : ChessComputer.chooseMove(game.position);
+  const target = game.history.at(-1)?.dogSquare;
+  const dogMove = target === undefined ? null : dogLegalMoves().find(option => option.to === target);
+  const move = dogMove ?? (isParty() ? game.choose() : ChessComputer.chooseMove(game.position));
   if (move?.power) finishMove(game.power(move.from, move.to));
   else if (move?.fuse) {
     if (isParty()) play(move.from, move.to);
