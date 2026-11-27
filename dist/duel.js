@@ -297,7 +297,7 @@ const ChessDuels = (() => {
       pause.textContent = paused ? '결투 계속 보기' : '결투 일시정지';
     });
 
-    return function start(attacker, defender, onFinish, controlsSide) {
+    return function start(attacker, defender, onFinish, controlsSide, appearances) {
       pieces = [attacker, defender];
       duel = new Duel(attacker, defender);
       finish = onFinish;
@@ -314,12 +314,12 @@ const ChessDuels = (() => {
         const piece = pieces[index];
         const white = colorOf(piece) === 'w';
         card.style.order = white ? '0' : '1';
-        card.querySelector('.duel-piece-name').textContent = describe(piece);
+        card.querySelector('.duel-piece-name').textContent = appearances?.[index].label ?? describe(piece);
         card.querySelector('.duel-weapon').textContent = duel.fighters[index].weapon.name;
         card.querySelector('.duel-keys').textContent = computerSides.has(colorOf(piece))
           ? 'AI가 이동하고 공격해요.'
           : white ? 'ㅈ 점프 · ㅁ/ㅇ 이동 · ㄴ 내려가기 · ㄱ 공격' : '↑ 점프 · ←/→ 이동 · ↓ 내려가기 · Enter 공격';
-        actors[index].replaceChildren(pieceNode(piece));
+        actors[index].replaceChildren(pieceNode(piece, appearances?.[index].color));
       });
 
       render();
@@ -347,7 +347,7 @@ const ChessDuels = (() => {
           return;
         }
         const index = duel.winner === 'attacker' ? 0 : 1;
-        prompt.textContent = describe(pieces[index]) + ' 결투 승리!';
+        prompt.textContent = (appearances?.[index].label ?? describe(pieces[index])) + ' 결투 승리!';
         pause.hidden = true;
         next.hidden = false;
         next.focus();

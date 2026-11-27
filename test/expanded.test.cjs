@@ -854,3 +854,63 @@ test('dimensional portals move pieces and holes intercept a sliding piece', () =
   assert.equal(game.play(from, exit).realmFall, entry);
   assert.equal(game.position.board[exit], null);
 });
+
+test('every special mode starts and advances a match with three, four or seven competing teams', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const Dimensions = require('../dist/dimensions');
+  for (const count of [3, 4, 7]) for (const mode of Dimensions.ids) {
+    const game = new MultiChess(count, { mode, scp: '001', boss: mode === 'boss' ? 'golem' : mode === 'siege' ? 'all' : null });
+    assert.equal(game.position.alive.length, count);
+    if (!['classic', 'boss', 'siege'].includes(mode)) assert.equal(game.position.arena.realm.id, mode);
+    const option = game.choose();
+    assert.ok(game.play(option.from, option.to, option.promotion, 'attacker'), count + ' ' + mode);
+    assert.ok(game.undo());
+    assert.equal(game.position.turn, 'w');
+  }
+});
+
+test('multiplayer PvP requires a duel between human teams and only removes the loser', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(3, { mode: 'pvp' });
+  const from = game.cell(5, 5), to = game.cell(5, 7);
+  game.position.board[from] = { side: 'w', kind: 'r' };
+  game.position.board[to] = { side: 'r', kind: 'b' };
+  assert.ok(game.requiresDuel(from, to));
+  assert.equal(game.play(from, to), null);
+  assert.equal(game.play(from, to, undefined, 'defender').realmDuel, 'defender');
+  assert.equal(game.position.board[from], null);
+  assert.equal(game.position.board[to].side, 'r');
+});
+
+test('multiplayer SCP selections really cast the chosen effect on the wider board', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(7, { mode: 'scp', scp: '096' });
+  const { board, arena } = game.position;
+  const target = arena.realm.scp.index;
+  assert.equal(game.name(target).slice(1), '4');
+  const from = game.offset(target, -2, 0);
+  board[from] = { side: 'g', kind: 'r' };
+  const move = game.moves().find(candidate => candidate.from !== from);
+  const result = game.play(move.from, move.to, move.promotion);
+  assert.equal(result.bossAction.realmEffect.scp.id, '096');
+  assert.equal(game.position.board[from], null);
+  assert.equal(game.position.alive.length, 7);
+});
+
+test('seven-player crafting creates a durable piece with a usable stone-wall power', () => {
+  const { MultiChess } = require('../dist/multiplayer');
+  const game = new MultiChess(7, { mode: 'crafting' });
+  const from = game.cell(9, 9), to = game.cell(9, 10), rock = game.cell(8, 10);
+  game.position.board[from] = { side: 'g', kind: 'n' };
+  game.position.board[to] = { side: 'g', kind: 'r' };
+  game.position.turn = 'g';
+  assert.ok(game.play(from, to));
+  const piece = game.position.board[to];
+  assert.equal(piece.recipe.id, 'nr');
+  assert.equal(piece.craftHp, piece.recipe.hp);
+  game.position.turn = 'g';
+  assert.ok(game.powerOptions(to).includes(rock));
+  assert.equal(game.power(to, rock).power.kind, 'rock');
+  assert.ok(game.position.arena.spikes.has(rock));
+  assert.equal(game.position.board[to].usedPower, true);
+});

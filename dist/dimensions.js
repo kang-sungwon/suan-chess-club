@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessDimensions = (craft => {
+const ChessDimensions = ((craft, scpRules) => {
   const catalog = {
     fog: ['암흑 모드', '가운데 두 줄의 기물이 안개에 가려져요.'],
     mines: ['지뢰 모드', '숨은 지뢰를 밟으면 기물이 사라져요.'],
@@ -28,11 +28,11 @@ const ChessDimensions = (craft => {
   const player = unit => unit && unit.side !== 'boss';
   const distance = (size, a, b) => Math.max(Math.abs(Math.floor(a / size) - Math.floor(b / size)), Math.abs(a % size - b % size));
   const row = (game, index) => Math.floor(index / game.size);
-  const playable = (game, index) => game.cell(row(game, index), index % game.size) !== -1;
-  const blocked = (state, index) => state.spikes.has(index) || state.realm?.rocks.has(index);
+  const playable = (game, index) => Number.isInteger(index) && game.cell(row(game, index), index % game.size) !== -1;
+  const blocked = (state, index) => state?.spikes.has(index) || state?.realm?.rocks.has(index);
   const near = (game, from) => directions.map(([dy, dx]) => game.offset(from, dy, dx)).filter(index => index !== -1);
   const free = (game, state, board, index) => Number.isInteger(index) && index !== -1 && playable(game, index) && !board[index] && !blocked(state, index)
-    && !state.realm?.holes.has(index);
+    && !state.realm?.holes.has(index) && !state.realm?.scp?.blocked.has(index);
   const fog = (game, realm, index) => active(realm, 'fog') && Math.abs(row(game, index) - (game.size - 1) / 2) < 1;
 
   function sample(values, count, seed) {
@@ -90,7 +90,11 @@ const ChessDimensions = (craft => {
   function next(game, state, board, ply) {
     const previous = state.realm;
     const order = ((previous?.order ?? -1) + 1) % ids.length;
-    const id = ids[order];
+    return create(game, state, board, ply, ids[order]);
+  }
+
+  function create(game, state, board, ply, id, scpChoice = '096') {
+    const order = ids.indexOf(id);
     const realm = { id, order, began: ply, mines: new Set(), holes: new Set(), rocks: new Set(), warning: new Set(),
       portals: [], balls: [], killer: null };
     for (const [index, unit] of board.entries()) {
@@ -110,7 +114,15 @@ const ChessDimensions = (craft => {
       const index = sample(candidates, 1, ply)[0];
       if (index !== undefined) realm.killer = { index, side: board[index].side };
     }
-    if (active(realm, 'scp')) summon(state, board, picks.slice(2, 4).filter(index => !realm.mines.has(index)));
+    if (active(realm, 'walls')) realm.warning = new Set(sample([...picks, ...board.flatMap((unit, index) => player(unit) ? [index] : [])], 1, ply));
+    if (active(realm, 'scp')) {
+      if (state.competitive) {
+        const candidates = empties.filter(index => row(game, index) === game.size - 4)
+          .sort((a, b) => Math.abs(a % game.size - (game.size - 1) / 2) - Math.abs(b % game.size - (game.size - 1) / 2));
+        realm.scp = scpRules.start(scpChoice, board, candidates);
+        if (realm.scp) realm.mines.delete(realm.scp.index);
+      } else summon(state, board, picks.slice(2, 4).filter(index => !realm.mines.has(index)));
+    }
     return realm;
   }
 
@@ -134,8 +146,65 @@ const ChessDimensions = (craft => {
     return craft.recipes.get((a.recipe?.family ?? a.kind) + (b.recipe?.family ?? b.kind));
   }
 
+  function craftTargets(game, position, from, blocked, enemy) {
+    const { board, turn } = position;
+    return craft.targets(board, from, board[from].recipe, turn, { has: blocked }, {
+      offset: (dy, dx) => game.relative(from, turn, dy, dx),
+      enemy, range: game.size - 1,
+    });
+  }
+
+  function powerFor(game, state, board, from, to, side) {
+    const source = board[from];
+    const kind = source?.recipe?.ability.power;
+    if (!kind || source.usedPower || source.side !== side || state?.frozen.has(from) || !playable(game, to) ||
+      blocked(state, to) || state?.realm?.scp?.blocked.has(to)) return null;
+    const target = board[to];
+    const dy = row(game, to) - row(game, from);
+    const dx = to % game.size - from % game.size;
+    const range = Math.max(Math.abs(dy), Math.abs(dx));
+    let destination;
+    if (kind === 'rock') {
+      if (range !== 1 || !free(game, state, board, to)) return null;
+    } else if (kind === 'heal') {
+      if (range > 1 || target?.side !== side || !(target.craftHp < target.recipe?.hp)) return null;
+    } else {
+      if (!target || target.side === side || target.kind === 'boss' || target.kind === 'k'
+        || (!state.competitive && target.side !== 'boss') || range > (kind === 'wind' ? 2 : 3)
+        || (dx && dy && Math.abs(dx) !== Math.abs(dy))) return null;
+      for (let step = 1; step < range; step++) {
+        const square = game.offset(from, step * Math.sign(dy), step * Math.sign(dx));
+        if (board[square] || blocked(state, square) || state.realm?.scp?.blocked.has(square)) return null;
+      }
+      if (kind === 'wind') {
+        destination = game.offset(to, Math.sign(dy), Math.sign(dx));
+        if (!free(game, state, board, destination)) return null;
+      }
+    }
+    return { kind, name: source.recipe.ability.name, destination };
+  }
+
+  function usePower(game, previous, board, from, to, power) {
+    const state = { ...previous, spikes: new Map(previous.spikes), frozen: new Map(previous.frozen) };
+    board[from] = { ...board[from], usedPower: true };
+    const target = board[to];
+    let captured;
+    if (power.kind === 'rock') state.spikes.set(to, state.ply + game.sides.length + 1);
+    if (power.kind === 'heal') board[to] = { ...target, usedPower: board[to].usedPower, craftHp: Math.min(target.craftHp + 2, target.recipe.hp) };
+    if (power.kind === 'wind') relocate(game, state, board, to, power.destination);
+    if (power.kind === 'bolt') {
+      if (target.craftHp > 1) board[to] = { ...target, craftHp: target.craftHp - 1 };
+      else {
+        captured = target;
+        board[to] = null;
+      }
+    }
+    return { state, captured };
+  }
+
   function duel(state, board, from, to) {
-    return active(state?.realm, 'pvp') && player(board[from]) && ['soldier', 'realm-spider', 'scp-minion'].includes(board[to]?.kind);
+    if (!active(state?.realm, 'pvp') || !player(board[from]) || !board[to]) return false;
+    return state.competitive ? board[to].side !== board[from].side : ['soldier', 'realm-spider', 'scp-minion'].includes(board[to].kind);
   }
 
   function relocate(game, state, board, from, to) {
@@ -174,7 +243,7 @@ const ChessDimensions = (craft => {
     if (realm.killer?.side === move.side) {
       const from = realm.killer.index;
       const target = game.moves(from, { board, boss: next, turn: move.side }).map(option => option.to)
-        .find(index => board[index]?.side === 'boss' && board[index].kind !== 'boss');
+        .find(index => board[index] && board[index].kind !== 'k' && (next.competitive || board[index].side === 'boss') && board[index].kind !== 'boss');
       if (target !== undefined) {
         board[from] = board[target] = null;
         realm.killer = null;
@@ -200,7 +269,7 @@ const ChessDimensions = (craft => {
       for (const index of before.warning) {
         const unit = board[index];
         if (player(unit)) state.frozen.set(index, state.ply + game.sides.length * 2 + 1);
-        else if (!unit) realm.rocks.add(index);
+        else if (!unit && !realm.scp?.blocked.has(index)) realm.rocks.add(index);
       }
       event.rocks = before.warning;
       const zone = board.flatMap((unit, index) => playable(game, index) && (player(unit) || (!unit && board.some((piece, at) =>
@@ -216,7 +285,7 @@ const ChessDimensions = (craft => {
             dy = -dy; dx = -dx;
             to = game.offset(index, dy, dx);
           }
-          if (to === -1 || blocked(state, to) || board[to]?.side === 'boss') break;
+          if (to === -1 || blocked(state, to) || realm.scp?.blocked.has(to) || board[to]?.side === 'boss') break;
           if (player(board[to])) {
             const exit = game.offset(to, dy, dx);
             if (!free(game, state, board, exit)) break;
@@ -230,7 +299,7 @@ const ChessDimensions = (craft => {
     if (active(realm, 'spiders')) {
       const spiders = board.flatMap((unit, index) => unit?.kind === 'realm-spider' ? [index] : []);
       for (const from of spiders) {
-        const candidates = near(game, from).filter(to => !blocked(state, to) && !realm.holes.has(to));
+        const candidates = near(game, from).filter(to => !blocked(state, to) && !realm.holes.has(to) && !realm.scp?.blocked.has(to));
         const bite = candidates.find(to => player(board[to]) && ['p', 'n', 'b'].includes(board[to].kind));
         if (bite !== undefined) {
           board[bite] = { side: 'boss', kind: 'realm-spider' };
@@ -255,7 +324,56 @@ const ChessDimensions = (craft => {
     return event;
   }
 
-  return { catalog, ids, active, fog, next, tick, summon, minions, scpNotes, hole, recipeFor, duel, onMove };
-})(typeof module === 'undefined' ? ChessCraft : require('./craft.js'));
+  function scpTurn(game, state, board, move) {
+    const { realm } = state;
+    const current = realm.scp;
+    const geometry = {
+      row: index => row(game, index), file: index => index % game.size, side: unit => unit.side, kind: unit => unit.kind,
+      player, pieceFor: (kind, side) => ({ kind, side }), at: (y, x) => game.cell(y, x),
+      valid: index => Number.isInteger(index) && index >= 0 && playable(game, index),
+      promotes: (unit, index) => game.pawnForward(index, unit.side) === -1,
+      pawnHomes: side => game.pawnHomes[side] ?? [],
+    };
+    const scp = scpRules.nextTurn(current, board, move.side, geometry);
+    realm.scp = scp;
+    const targets = board.slice();
+    targets[scp.index] = { side: 'boss', kind: 'scp-minion' };
+    const canAttack = from => game.moves(from, { board: targets, turn: targets[from].side,
+      arena: { ...state, realm: { ...realm, scp: null } } }).some(move => move.to === scp.index);
+    const effect = scpRules.act({ board, scp, walls: realm.rocks, holes: realm.holes, craftWalls: state.spikes }, {
+      mover: move.side, captured: move.captured, capturedAt: move.to, random: () => (state.ply * .61803398875) % 1, canAttack, geometry,
+    });
+    if (!effect) return null;
+    for (const index of scp.paralyzed ?? []) {
+      if (effect.cells.includes(index)) state.frozen.set(index, state.ply + game.sides.length + 1);
+    }
+    if (scp.frozen !== null) state.frozen.set(scp.frozen, state.ply + game.sides.length + 1);
+    for (const { from, to } of effect.moves) {
+      const expiry = state.frozen.get(from);
+      if (state.frozen.delete(from)) state.frozen.set(to, expiry);
+    }
+    return effect;
+  }
+
+  function advance(game, prior, board, move) {
+    const ply = prior.ply + 1;
+    const state = {
+      ...prior, ply, spikes: new Map([...prior.spikes].filter(([, until]) => until > ply)),
+      frozen: new Map([...prior.frozen].filter(([index, until]) => until > ply && player(board[index]))),
+    };
+    const effect = tick(game, state, board);
+    if (state.realm.scp) {
+      const scp = scpTurn(game, state, board, move);
+      if (scp) effect.scp = scp;
+    }
+    const lostKings = (effect.scp?.removed ?? []).filter(entry => entry.piece.kind === 'k').map(entry => entry.piece.side);
+    return { state, effect, lostKings };
+  }
+
+  return { catalog, ids, active, fog, next, create, tick, advance, summon, minions, scpNotes, hole, recipeFor, craftTargets, powerFor, usePower, duel, onMove };
+})(
+  typeof module === 'undefined' ? ChessCraft : require('./craft.js'),
+  typeof module === 'undefined' ? ChessScp : require('./scp.js'),
+);
 
 if (typeof module !== 'undefined') module.exports = ChessDimensions;

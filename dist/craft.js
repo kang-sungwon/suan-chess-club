@@ -48,14 +48,16 @@ const ChessCraft = (() => {
   const elbow = long => diagonal.flatMap(([dy, dx]) => [[dy * long, dx], [dy, dx * long]]);
   const white = piece => piece === piece.toUpperCase();
 
-  function targets(board, from, recipe, side, walls) {
+  function targets(board, from, recipe, side, walls, geometry) {
     const isWhite = side === 'w';
-    const forward = isWhite ? -1 : 1;
+    const forward = geometry || isWhite ? -1 : 1;
+    const enemy = geometry?.enemy ?? (piece => white(piece) !== isWhite);
     const row = Math.floor(from / 8);
     const file = from % 8;
     const result = new Set();
 
     function indexAt(dy, dx) {
+      if (geometry) return geometry.offset(dy, dx);
       const y = row + dy;
       const x = file + dx;
       return y >= 0 && y < 8 && x >= 0 && x < 8 ? y * 8 + x : -1;
@@ -65,7 +67,7 @@ const ChessCraft = (() => {
       for (const [dy, dx] of vectors) {
         const index = indexAt(dy, dx);
         const piece = board[index];
-        if (index !== -1 && !walls?.has(index) && (!piece || white(piece) !== isWhite) && condition(piece)) result.add(index);
+        if (index !== -1 && !walls?.has(index) && (!piece || enemy(piece)) && condition(piece)) result.add(index);
       }
     }
 
@@ -75,7 +77,7 @@ const ChessCraft = (() => {
           const index = indexAt(dy * step, dx * step);
           if (index === -1 || walls?.has(index)) break;
           const piece = board[index];
-          if (!piece || white(piece) !== isWhite) result.add(index);
+          if (!piece || enemy(piece)) result.add(index);
           if (piece) break;
         }
       }
@@ -84,9 +86,9 @@ const ChessCraft = (() => {
     switch (recipe.first) {
       case 'p': jump([[forward, 0]], piece => !piece); jump([[forward, -1], [forward, 1]], Boolean); break;
       case 'n': jump(elbow(2)); break;
-      case 'b': slide(diagonal, 7); break;
-      case 'r': slide(straight, 7); break;
-      case 'q': slide(around, 7); break;
+      case 'b': slide(diagonal, geometry?.range ?? 7); break;
+      case 'r': slide(straight, geometry?.range ?? 7); break;
+      case 'q': slide(around, geometry?.range ?? 7); break;
       case 'l': slide([[forward, 0]], 3); break;
       case 's': jump(around); break;
       case 'm': slide(diagonal, 2); jump(straight); break;

@@ -19,7 +19,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
   const { profiles: bosses, damage: bossDamage } = bossRules;
 
   class MultiChess {
-    constructor(count, { boss = null } = {}) {
+    constructor(count, { boss = null, mode = 'classic', scp = '096' } = {}) {
       const wide = count === 7;
       const corrupted = boss === 'glitch' || boss === 'all';
       const bossSize = boss === 'otter' ? 8 + count * 2 : 0;
@@ -50,6 +50,11 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         }
       }
       this.position = { board, turn: 'w', alive: this.sides };
+      if (!boss && mode !== 'classic') {
+        const arena = { competitive: true, ply: 0, frozen: new Map(), spikes: new Map() };
+        arena.realm = dimensions.create(this, arena, board, 0, mode, scp);
+        this.position.arena = arena;
+      }
       if (boss) {
         this.position.boss = bossRules.start(this, boss);
         for (const unit of bossRules.unitsOnBoard(this.position.boss)) {
@@ -73,19 +78,29 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       return this.offset(index, ...directions[side]);
     }
 
+    relative(index, side, dy, dx) {
+      const [y, x] = directions[side];
+      return this.offset(index, -dy * y + dx * x, -dy * x - dx * y);
+    }
+
     name(index) {
       return String.fromCharCode(97 + index % this.size) + (this.size - Math.floor(index / this.size));
     }
 
     moves(onlyFrom, position = this.position) {
-      const { board, turn, boss } = position;
+      const { board, turn, boss, arena } = position;
+      const field = boss ?? arena;
       const canAttack = occupant => occupant && (boss ? occupant.side === 'boss' : occupant.side !== turn);
-      const blocked = index => boss?.spikes.has(index) || boss?.realm?.rocks.has(index);
+      const blocked = index => field?.spikes.has(index) || field?.realm?.rocks.has(index) || field?.realm?.scp?.blocked.has(index);
       const options = [];
       for (const from of onlyFrom === undefined ? board.keys() : [onlyFrom]) {
         const piece = board[from];
-        if (piece?.side !== turn || boss?.frozen.has(from)) continue;
+        if (piece?.side !== turn || field?.frozen.has(from)) continue;
         const { kind } = piece;
+        if (piece.recipe) {
+          for (const to of dimensions.craftTargets(this, position, from, blocked, canAttack)) options.push({ from, to });
+          continue;
+        }
         if (kind === 'p') {
           const [dy, dx] = directions[turn];
           const add = to => {
@@ -127,38 +142,75 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         if (!alive.length) return { type: 'boss-loss' };
         return { type: 'active' };
       }
-      return alive.length === 1 ? { type: 'winner', winner: alive[0] } : { type: 'active' };
+      return alive.length === 1 ? { type: 'winner', winner: alive[0] } : { type: alive.length ? 'active' : 'draw' };
     }
 
     requiresDuel(from, to) {
-      return dimensions.duel(this.position.boss, this.position.board, from, to)
-        && dimensions.hole(this, this.position.boss, from, to) === -1
+      return dimensions.duel(this.position.boss ?? this.position.arena, this.position.board, from, to)
+        && dimensions.hole(this, this.position.boss ?? this.position.arena, from, to) === -1
         && this.moves(from).some(move => move.to === to);
     }
 
     fusion(from, to) {
       if (from == null) return null;
-      const { boss, board, turn } = this.position;
-      return dimensions.recipeFor(boss, from, to, turn, board);
+      const { boss, arena, board, turn } = this.position;
+      return dimensions.recipeFor(boss ?? arena, from, to, turn, board);
     }
 
-    play(from, to, promotion, duelWinner) {
-      const fusion = this.fusion(from, to);
-      if (this.status().type !== 'active' || (!fusion && !this.moves(from).some(move => move.to === to && move.promotion === promotion))) return null;
+    powerOptions(from, position = this.position) {
+      if (from == null || !position.board[from]?.recipe?.ability.power) return [];
+      const { boss, arena, board, turn } = position;
+      return board.flatMap((piece, to) => dimensions.powerFor(this, boss ?? arena, board, from, to, turn) ? [to] : []);
+    }
+
+    craftAction(position = this.position) {
+      const { boss, arena, board, turn } = position;
+      const field = boss ?? arena;
+      if (!field) return null;
+      const candidates = board.flatMap((unit, index) => unit?.side === turn && !field.frozen.has(index) ? [index] : []);
+      for (const from of candidates) {
+        const [to] = this.powerOptions(from, position);
+        if (to !== undefined) return { from, to, power: true };
+      }
+      if (!dimensions.active(field.realm, 'crafting')) return null;
+      const [from, to] = candidates.filter(index => board[index].kind !== 'k');
+      return to === undefined ? null : { from, to, fuse: true };
+    }
+
+    power(from, to) {
+      const { boss, arena, board, turn } = this.position;
+      const power = dimensions.powerFor(this, boss ?? arena, board, from, to, turn);
+      return power ? this.play(from, to, undefined, undefined, power) : null;
+    }
+
+    play(from, to, promotion, duelWinner, power) {
+      const fusion = !power && this.fusion(from, to);
+      if (this.status().type !== 'active' || (!power && !fusion && !this.moves(from).some(move => move.to === to && move.promotion === promotion))) return null;
       const before = this.position;
       const board = before.board.slice();
       const moving = board[from];
-      const hole = fusion ? -1 : dimensions.hole(this, before.boss, from, to);
-      const needsDuel = hole === -1 && dimensions.duel(before.boss, board, from, to);
+      let arena = before.arena;
+      const field = before.boss ?? arena;
+      const hole = fusion || power ? -1 : dimensions.hole(this, field, from, to);
+      const needsDuel = !power && hole === -1 && dimensions.duel(field, board, from, to);
       if (needsDuel && !['attacker', 'defender'].includes(duelWinner)) return null;
       const lost = needsDuel && duelWinner === 'defender';
-      const target = hole === -1 && !lost && !fusion ? board[to] : null;
+      const target = hole === -1 && !lost && !fusion && !power ? board[to] : null;
       const hitBoss = target?.kind === 'boss';
       const victim = hitBoss && bossRules.at(before.boss, to);
       const hit = hitBoss ? bossRules.damageBoss(before.boss, to, bossDamage[moving.kind] + (moving.recipe?.damage ?? 0), from, this.sides.length) : null;
       let boss = hit?.state ?? before.boss;
-      const stayed = hitBoss && !hit.defeated;
-      const captured = stayed ? null : target;
+      const damage = moving.recipe?.damage ?? 1;
+      const chipped = target?.craftHp > damage;
+      const remainingHp = chipped ? target.craftHp - damage : null;
+      const stayed = (hitBoss && !hit.defeated) || chipped || power;
+      let captured = stayed ? null : target;
+      if (chipped) board[to] = { ...target, craftHp: remainingHp };
+      if (power) {
+        const result = dimensions.usePower(this, field, board, from, to, power);
+        captured = result.captured;
+        if (boss) boss = result.state; else arena = result.state;
+      }
       const eliminated = [];
       let alive = [...before.alive];
       const remove = side => {
@@ -176,7 +228,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       if (!stayed) board[from] = null;
       if (landed) {
         board[to] = { ...moving, first: false, kind: promotion ?? moving.kind };
-        if (fusion) board[to].recipe = fusion;
+        if (fusion) Object.assign(board[to], { recipe: fusion, craftHp: fusion.hp, usedPower: false });
       }
       if ((lost || hole !== -1) && moving.kind === 'k') remove(moving.side);
       const gearExit = landed && !fusion ? bossRules.gearExit(boss, board, to) : -1;
@@ -190,10 +242,10 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       if (captured?.kind === 'k') remove(captured.side);
 
       let realmMove;
-      if (boss?.realm) {
-        const result = dimensions.onMove(this, boss, board, { from, landing: landed && !fusion ? gearWarp?.to ?? to : -1,
+      if (field?.realm) {
+        const result = dimensions.onMove(this, boss ?? arena, board, { from, landing: landed && !fusion ? gearWarp?.to ?? to : -1,
           side: moving.side, captured: captured || hit?.defeated });
-        boss = result.state;
+        if (boss) boss = result.state; else arena = result.state;
         realmMove = result.event;
         for (const side of result.lostKings) remove(side);
       }
@@ -204,6 +256,11 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         boss = result.boss;
         bossAction = result.event;
         for (const side of result.lostKings) remove(side);
+      } else if (arena) {
+        const result = dimensions.advance(this, arena, board, { from, to, side: moving.side, captured });
+        arena = result.state;
+        bossAction = { realmEffect: result.effect };
+        for (const side of result.lostKings) remove(side);
       }
 
       let turn = before.turn;
@@ -212,16 +269,21 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         for (let i = 1; alive.length > minimum && i <= this.sides.length; i++) {
           turn = this.sides[(this.sides.indexOf(before.turn) + i) % this.sides.length];
           if (!alive.includes(turn)) continue;
-          if (this.moves(undefined, { board, turn, boss }).length) break;
+          const position = { board, turn, boss, arena };
+          if (this.moves(undefined, position).length || this.craftAction(position)) break;
           remove(turn);
         }
       }
       this.position = { board, turn: alive.length === 1 ? alive[0] : turn, alive };
       if (boss) this.position.boss = boss;
-      const san = fusion ? fusion.name + ' 제작 · ' + this.name(to) : hole !== -1 ? this.name(hole) + ' 구멍에 추락'
+      if (arena) this.position.arena = arena;
+      const san = power ? power.name + ' · ' + this.name(to)
+        : chipped ? this.name(to) + ' 타격 · 남은 HP ' + remainingHp
+        : fusion ? fusion.name + ' 제작 · ' + this.name(to) : hole !== -1 ? this.name(hole) + ' 구멍에 추락'
         : lost ? this.name(from) + ' 결투 패배' : hitBoss ? this.name(from) + ' → ' + bossRules.bossLabel(victim) + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
+      if (power) record.power = power;
       if (realmMove && Object.keys(realmMove).length) record.realmMove = realmMove;
       if (hole !== -1) record.realmFall = hole;
       if (needsDuel) record.realmDuel = duelWinner;
@@ -236,33 +298,37 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
 
     choose() {
       if (this.position.boss) return this.chooseAgainstBoss();
-      const { board, turn, alive } = this.position;
+      const { board, turn, alive, arena } = this.position;
       let best;
       let bestScore = -Infinity;
-      for (const move of this.moves()) {
-        if (move.promotion && move.promotion !== 'q') continue;
+      const moves = this.moves();
+      for (const move of moves) {
+        if (move.promotion && move.promotion !== 'q' || dimensions.hole(this, arena, move.from, move.to) !== -1) continue;
         const captured = board[move.to];
         const piece = board[move.from];
         const after = board.slice();
         after[move.from] = null;
-        after[move.to] = { side: turn, kind: move.promotion ?? piece.kind };
+        after[move.to] = { ...piece, kind: move.promotion ?? piece.kind };
         const king = after.findIndex(unit => unit?.side === turn && unit.kind === 'k');
         let risk = 0;
         for (const side of alive) {
           if (side === turn || (captured?.kind === 'k' && captured.side === side)) continue;
-          const attacks = this.moves(undefined, { board: after, turn: side });
+          const attacks = this.moves(undefined, { board: after, turn: side, arena });
           if (attacks.some(option => option.to === king)) risk = Math.max(risk, 30);
           else if (attacks.some(option => option.to === move.to)) risk = Math.max(risk, value[piece.kind] * .65);
         }
         const center = (this.size - 1) / 2;
         const distance = Math.abs(Math.floor(move.to / this.size) - center) + Math.abs(move.to % this.size - center);
-        const score = (captured ? value[captured.kind] : 0) + (move.promotion ? 7 : 0) - risk - distance * .04 + Math.random() * .08;
+        const score = (captured ? value[captured.kind] ?? 4 : 0) + (move.promotion ? 7 : 0) - risk - distance * .04 + Math.random() * .08;
         if (score > bestScore) {
           best = move;
           bestScore = score;
         }
       }
-      return best;
+      if (arena && (!best || (bestScore < 1 && arena.ply % 13 === 0))) {
+        return this.craftAction() ?? best ?? moves[0];
+      }
+      return best ?? moves[0];
     }
 
     chooseAgainstBoss() {
@@ -319,7 +385,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
           bestScore = score;
         }
       }
-      return best ?? forcedFall;
+      return best ?? this.craftAction() ?? forcedFall;
     }
 
     undo() {

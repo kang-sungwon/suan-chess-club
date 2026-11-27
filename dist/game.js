@@ -114,7 +114,8 @@ function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
-  const realm = boss?.realm;
+  const field = boss ?? position.arena;
+  const realm = field?.realm;
   const finalDemon = boss?.units?.find(unit => unit.key === 'final-demon');
   const gearNumbers = new Map([...(boss?.gears ?? [])].map((index, order) => [index, order + 1]));
   const marks = new Map();
@@ -129,7 +130,8 @@ function renderParty() {
   const status = game.status();
   renderSpectatorControls(status);
   const active = status.type === 'active';
-  const options = new Set(active && selection !== null ? game.moves(selection).map(move => move.to) : []);
+  const options = new Set(active && selection !== null && !usingPower ? game.moves(selection).map(move => move.to) : []);
+  const powers = new Set(active && usingPower ? game.powerOptions(selection) : []);
   const last = history.at(-1);
   const strikes = new Map();
   const action = last?.bossAction;
@@ -162,15 +164,20 @@ function renderParty() {
     const soldier = unit?.kind === 'soldier';
     const scpMinion = unit?.kind === 'scp-minion';
     const spider = unit?.kind === 'realm-spider';
-    const concealed = ChessDimensions.fog(game, realm, index) && !bossHere && !scpMinion;
     const warning = realm?.warning.has(index);
     const wall = realm?.rocks.has(index);
     const pit = realm?.holes.has(index);
     const portal = realm?.portals.includes(index);
     const ball = realm?.balls.findIndex(item => item.index === index) ?? -1;
-    const fusion = unit?.side === position.turn && active && game.fusion(selection, index);
-    const spike = boss?.spikes.has(index);
-    const frozen = boss?.frozen.has(index);
+    const fusion = unit?.side === position.turn && active && !usingPower && game.fusion(selection, index);
+    const spike = field?.spikes.has(index);
+    const frozen = field?.frozen.has(index);
+    const scp = realm?.scp;
+    const scpHere = scp?.index === index;
+    const concealed = ChessDimensions.fog(game, realm, index) && !bossHere && !scpMinion && !scpHere;
+    const scpSpill = !scpHere && scp?.blocked.has(index);
+    const scpDanger = scp?.danger?.includes(index);
+    const scpCast = last?.bossAction?.realmEffect?.scp?.cells.includes(index);
     const gearNumber = gearNumbers.get(index);
     const gearExit = gearNumber ? ChessBosses.gearExit(boss, position.board, index, options.has(index) ? selection : -1) : -1;
     const marked = marks.get(index);
@@ -197,6 +204,10 @@ function renderParty() {
     tile.classList.toggle('boss-frozen', Boolean(frozen));
     tile.classList.toggle('realm-fog', Boolean(concealed));
     tile.classList.toggle('fusion-target', Boolean(fusion));
+    tile.classList.toggle('power-target', powers.has(index));
+    tile.classList.toggle('scp-square', Boolean(scpHere));
+    tile.classList.toggle('scp-danger', Boolean(scpDanger));
+    tile.classList.toggle('scp-affected', Boolean(scpCast));
     tile.classList.toggle('realm-mined', last?.realmMove?.mine === index);
     tile.classList.toggle('rock-warning', Boolean(warning));
     tile.classList.toggle('realm-wall', Boolean(wall));
@@ -211,6 +222,11 @@ function renderParty() {
         : concealed ? '안개 속'
           : scpMinion ? 'SCP-' + unit.scp + ' 미니언 · ' + ChessDimensions.scpNotes[unit.scp]
             : spider ? '거미' : soldier ? '보스 군사' : unit && colorName(unit.side) + ' ' + (unit.recipe?.name ?? pieceInfo[unit.kind][1]),
+      scpHere && 'SCP-' + scp.id,
+      scpSpill && 'SCP 웅덩이',
+      scpDanger && 'SCP 공격 예정',
+      powers.has(index) && '능력 대상',
+      unit?.recipe && !concealed && 'HP ' + unit.craftHp + '/' + unit.recipe.hp,
       wall && '돌벽',
       warning && '낙석 예고',
       pit && '죽음 구멍',
@@ -235,11 +251,12 @@ function renderParty() {
         serial.setAttribute('aria-hidden', 'true');
         tile.append(serial);
       }
-    } else if (scpMinion) {
+    } else if (scpMinion || scpHere) {
+      const scpId = scpHere ? scp.id : unit.scp;
       const sprite = element('span', 'boss-scp-art');
-      sprite.dataset.scp = unit.scp;
+      sprite.dataset.scp = scpId;
       sprite.setAttribute('aria-hidden', 'true');
-      configureScpPortrait(sprite, unit.scp);
+      configureScpPortrait(sprite, scpId);
       tile.append(sprite);
     } else if (spider && !concealed) {
       const token = element('span', 'boss-realm-spider', '🕷');
@@ -252,7 +269,7 @@ function renderParty() {
     } else if (unit && !bossHere && !concealed) tile.append(pieceNode(unit.kind, unit.side, unit.recipe));
     for (const [show, css, glyph] of [
       [pit, 'death-hole'], [portal, 'boss-realm-portal', '◉'], [wall, 'wall-stone'],
-      [warning, 'warning-mark', '!'], [ball >= 0, 'pool-ball'],
+      [warning, 'warning-mark', '!'], [ball >= 0, 'pool-ball'], [scpSpill, 'scp-spill'],
     ]) {
       if (!show) continue;
       const mark = element('span', css, glyph);
@@ -303,7 +320,10 @@ function renderParty() {
   const turn = status.winner ?? position.turn;
   get('turn-icon').replaceChildren(pieceNode('k', turn));
   get('turn-icon').closest('.status-card').classList.toggle('alert', !active);
-  if (boss && !active) {
+  if (!boss && status.type === 'draw') {
+    updateText('status-title', '무승부');
+    updateText('status-detail', '모든 팀이 탈락했어요.');
+  } else if (boss && !active) {
     const won = status.type === 'boss-win';
     updateText('status-title', won ? '연합 승리' : (bossProfile?.name ?? '보스 연합') + ' 승리');
     updateText('status-detail', won ? (boss.id === 'glitch' ? '어둠의 악마를 쓰러뜨렸어요.' : (bossProfile?.name ?? '모든 보스') + '을 쓰러뜨렸어요.') : '모든 팀이 탈락했어요.');
@@ -324,7 +344,26 @@ function renderParty() {
         ? '기계괴수는 한 수마다 움직여 기어를 남겨요. 기어를 밟으면 연결된 빈 기어로 이동해요.'
         : '기물을 골라 보스 칸을 공격하세요. 붉은 칸은 위험하고, 보스 군사는 한 칸씩 움직여 기물을 잡아요. 킹을 잃은 팀은 탈락해요.');
   } else {
-    updateText('mode-notice', size + '×' + size + ' 보드 · 킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.');
+    const scp = realm?.scp;
+    const scpInfo = scp && ('SCP-' + scp.id + ' · ' + ChessScp.catalog[scp.id].description);
+    const rule = realm ? scpInfo || (realm.id === 'pvp' ? '상대 기물을 잡으려면 결투에서 이겨야 해요.'
+      : ChessDimensions.catalog[realm.id][1])
+      : '킹을 잡히거나 둘 수 있는 수가 없으면 탈락해요. 마지막까지 살아남으면 승리합니다.';
+    updateText('mode-notice', size + '×' + size + ' 보드 · ' + rule);
+  }
+  const selected = position.board[selection];
+  const selectedRecipe = selected?.recipe;
+  powerButton.hidden = !selectedRecipe?.ability.power || !active || computerTurn();
+  if (!powerButton.hidden) {
+    updateText('craft-power', selectedRecipe.ability.name + (selected.usedPower ? ' · 사용함' : ''));
+    powerButton.disabled = selected.usedPower || !game.powerOptions(selection).length;
+    powerButton.setAttribute('aria-pressed', String(usingPower));
+  }
+  get('craft-detail').hidden = !selectedRecipe;
+  if (selectedRecipe) {
+    updateText('craft-detail', usingPower ? '표시된 칸을 클릭해 능력을 사용하세요.'
+      : selectedRecipe.name + ' · HP ' + selected.craftHp + '/' + selectedRecipe.hp + ' · 피해 ' + selectedRecipe.damage
+        + ' · ' + selectedRecipe.ability.name);
   }
   const columns = get('history-columns');
   columns.replaceChildren(element('span', '', '수'), element('span', '', '참가자'), element('span', '', '이동'));
@@ -357,6 +396,7 @@ function describeBossAction(action) {
   return [
     action.demonAwakened && '판이 뒤틀리며 어둠의 악마 등장',
     action.title,
+    action.realmEffect?.scp && 'SCP-' + action.realmEffect.scp.id + ' ' + action.realmEffect.scp.name,
     action.realmEffect?.shifted && '판 전환 · ' + ChessDimensions.catalog[action.realmEffect.shifted][0],
     action.scps?.length && action.scps.map(entry => 'SCP-' + entry.scp).join(', '),
     action.minionEffects?.length && 'SCP 미니언 능력 발동',
@@ -820,7 +860,8 @@ function render(changed = false) {
   get('otter-skills').hidden = game.position.boss?.id !== 'otter';
   get('top-player').hidden = party;
   get('bottom-player').hidden = party;
-  get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos';
+  get('craft-tools').hidden = mode !== 'crafting' && mode !== 'chaos'
+    && !ChessDimensions.active(game.position.boss?.realm, 'crafting');
   get('scp-tools').hidden = !hasScp();
   if (hasScp()) updateScpPanel();
   modeNotice.hidden = mode === 'classic' && !party;
@@ -1130,9 +1171,17 @@ function play(from, to, promotion, duelWinner) {
   if (isParty()) {
     if (!duelWinner && game.requiresDuel(from, to)) {
       const { board } = game.position;
-      const attacker = board[from].kind.toUpperCase();
-      const defender = ({ 'scp-minion': 'b', 'realm-spider': 'n', soldier: 'p' })[board[to].kind];
-      startDuel(attacker, defender, winner => play(from, to, promotion, winner), side => side === 'b' || computerTurn());
+      const attackUnit = board[from];
+      const defendUnit = board[to];
+      const attacker = attackUnit.kind.toUpperCase();
+      const defender = ({ 'scp-minion': 'b', 'realm-spider': 'n', soldier: 'p' })[defendUnit.kind] ?? defendUnit.kind;
+      const appearances = [
+        { label: colorName(attackUnit.side) + ' ' + (attackUnit.recipe?.name ?? pieceInfo[attackUnit.kind][1]), color: attackUnit.side },
+        { label: defendUnit.side === 'boss' ? (defendUnit.scp ? 'SCP-' + defendUnit.scp : '미니언')
+          : colorName(defendUnit.side) + ' ' + (defendUnit.recipe?.name ?? pieceInfo[defendUnit.kind][1]), color: defendUnit.side === 'boss' ? 'b' : defendUnit.side },
+      ];
+      const cpu = side => side === 'w' ? isComputer(attackUnit.side) : defendUnit.side === 'boss' || isComputer(defendUnit.side);
+      startDuel(attacker, defender, winner => play(from, to, promotion, winner), cpu, appearances);
       return;
     }
     finishMove(game.play(from, to, promotion, duelWinner));
@@ -1283,7 +1332,10 @@ function playComputer() {
   if (!canPlayComputer()) return;
   const move = isParty() ? game.choose() : ChessComputer.chooseMove(game.position);
   if (move?.power) finishMove(game.power(move.from, move.to));
-  else if (move?.fuse) finishMove(game.fuse(move.from, move.to));
+  else if (move?.fuse) {
+    if (isParty()) play(move.from, move.to);
+    else finishMove(game.fuse(move.from, move.to));
+  }
   else if (move) play(move.from, move.to, move.promotion);
 }
 
@@ -1323,6 +1375,10 @@ function selectSquare(index) {
   const { position } = game;
   if (computerTurn() || game.status().type !== 'active') return;
   if (isParty()) {
+    if (usingPower) {
+      finishMove(game.power(selection, index));
+      return;
+    }
     if (game.fusion(selection, index)) {
       play(selection, index);
       return;
@@ -1464,10 +1520,6 @@ powerButton.addEventListener('click', () => {
   focusSquare(selection);
 });
 
-function modeForPlayers(requestedMode, count) {
-  return count === 2 || ['classic', 'boss', 'siege'].includes(requestedMode) ? requestedMode : 'classic';
-}
-
 function reset(settings) {
   clearTimeout(computerTimer);
   ({ mode, opponent, scpChoice, playerCount, bossChoice } = settings);
@@ -1477,10 +1529,9 @@ function reset(settings) {
   playerPicker.value = String(playerCount);
   bossPicker.value = bossChoice;
   spectatorPaused = false;
-  for (const option of modePicker.options) option.disabled = option.value !== modeForPlayers(option.value, playerCount);
   opponentPicker.options[0].textContent = playerCount + '인 대전';
   game = playerCount > 2 || ['boss', 'siege'].includes(mode) ? new ChessMultiplayer.MultiChess(playerCount, {
-    boss: mode === 'siege' ? 'all' : mode === 'boss' ? bossChoice : null,
+    mode, scp: scpChoice, boss: mode === 'siege' ? 'all' : mode === 'boss' ? bossChoice : null,
   }) : new Chess(undefined, {
     chaos: mode === 'chaos',
     walls: mode === 'walls',
@@ -1507,15 +1558,11 @@ function reset(settings) {
 }
 function requestNewGame(changes = {}) {
   pendingGame = { mode, opponent, scpChoice, playerCount, bossChoice, ...changes };
-  pendingGame.mode = modeForPlayers(pendingGame.mode, pendingGame.playerCount);
   if (!game.history.length) reset(pendingGame);
   else {
     clearTimeout(computerTimer);
     updateText('restart-title', Object.keys(changes).length ? '설정을 바꾸고 새 게임을 시작할까요?' : '새 게임을 시작할까요?');
-    const detail = changes.playerCount && mode !== pendingGame.mode
-      ? '이 인원에서는 기본 모드로 전환돼요. 현재 대국의 기보가 지워집니다.'
-      : '현재 대국의 기보가 지워집니다.';
-    updateText('restart-detail', detail);
+    updateText('restart-detail', '현재 대국의 기보가 지워집니다.');
     restartDialog.returnValue = '';
     restartDialog.showModal();
   }
