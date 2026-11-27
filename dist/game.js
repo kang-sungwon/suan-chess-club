@@ -867,18 +867,26 @@ function renderSpectatorControls(status) {
   spectatorStep.disabled = !spectatorPaused || status.type !== 'active';
 }
 
+function renderDogNotice() {
+  const lastMove = game.history.at(-1);
+  const target = lastMove?.dogSquare;
+  const waiting = mode === 'classic' && game.history.length < 2;
+  const dogNotice = get('dog-notice');
+  dogNotice.hidden = target === undefined && !waiting && !dogEncounter && !lastMove?.dogResult;
+  get('dog-locate').hidden = target === undefined;
+  if (!dogNotice.hidden) {
+    const text = dogEncounter ? '체스판에 균열이 번지고 있어요!'
+      : target !== undefined ? '강아지가 ' + (isParty() ? game.name(target) : name(target)) + '에 있어요. 기물을 그 칸으로 옮겨 잡으세요.'
+        : waiting ? '강아지가 나타나기까지 ' + (2 - game.history.length) + '수 남았어요.'
+          : lastMove.dogResult === 'won' ? '기물 연합이 거대 강아지를 진정시켰어요.'
+            : '균열이 닫혔어요. 체스 대국을 계속할 수 있어요.';
+    updateText('dog-notice-text', text);
+  }
+}
+
 function render(changed = false) {
   const party = isParty();
-  const lastMove = game.history.at(-1);
-  const dogNotice = get('dog-notice');
-  dogNotice.hidden = lastMove?.dogSquare === undefined && !lastMove?.dogResult && !dogEncounter;
-  if (!dogNotice.hidden) {
-    const target = lastMove?.dogSquare;
-    dogNotice.textContent = dogEncounter ? '체스판에 균열이 번지고 있어요!'
-      : target !== undefined ? '작은 강아지가 ' + (party ? game.name(target) : name(target)) + '에 나타났어요. 그 칸으로 이동하면 잡을 수 있어요.'
-        : lastMove.dogResult === 'won' ? '기물 연합이 거대 강아지를 진정시켰어요.'
-          : '균열이 닫혔어요. 체스 대국을 계속할 수 있어요.';
-  }
+  renderDogNotice();
   get('party-players').hidden = !party;
   const bossChoiceHost = get(game.position.boss?.id === 'glitch' ? 'glitch-boss-picker' : 'single-boss-picker');
   const bossChoiceControl = get('boss-choice');
@@ -1380,6 +1388,7 @@ function finishMove(move) {
 }
 
 function appendDog(tile) {
+  tile.classList.add('dog-square');
   const token = element('span', 'dog-token', '🐶');
   token.setAttribute('aria-hidden', 'true');
   tile.append(token);
@@ -1393,8 +1402,7 @@ function beginDogArena(move) {
   clearTimeout(computerTimer);
   dogEncounter = move;
   get('game-layout').inert = get('game-header').inert = true;
-  get('dog-notice').hidden = false;
-  updateText('dog-notice', '체스판에 균열이 번지고 있어요!');
+  renderDogNotice();
   const visual = perspective === 'w' ? move.to : game.position.board.length - 1 - move.to;
   const size = game.size ?? 8;
   board.style.setProperty('--dog-x', (visual % size + .5) * 100 / size + '%');
@@ -1435,10 +1443,20 @@ function scheduleComputer() {
   clearTimeout(computerTimer);
   if ((watching() && spectatorPaused) || !canPlayComputer()) return;
   const current = game;
+  const lastMove = game.history.at(-1);
+  const dogJustAppeared = lastMove?.dogSince === game.history.length;
+  const delay = dogJustAppeared ? 2300 : watching() ? 850 : 360;
   computerTimer = setTimeout(() => {
     if (current === game && (!watching() || !spectatorPaused)) playComputer();
-  }, watching() ? 850 : 360);
+  }, delay);
 }
+
+get('dog-locate').addEventListener('click', () => {
+  const target = game.history.at(-1)?.dogSquare;
+  if (target === undefined) return;
+  squareAt(target)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  focusSquare(target);
+});
 
 spectatorToggle.addEventListener('click', () => {
   spectatorPaused = !spectatorPaused;

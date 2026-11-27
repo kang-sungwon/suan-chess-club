@@ -6,7 +6,7 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=rift-dog">
+  <link rel="stylesheet" href="style.css?v=find-dog">
   <script src="craft.js?v=multiplayer-modes" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=multiplayer-modes" defer></script>
@@ -20,7 +20,7 @@
   <script src="multiplayer.js?v=multiplayer-modes" defer></script>
   <script src="duel.js?v=multiplayer-modes" defer></script>
   <script src="dog.js?v=rift-dog" defer></script>
-  <script src="game.js?v=rift-dog" defer></script>
+  <script src="game.js?v=find-dog" defer></script>
 </head>
 <body>
   <header id="game-header" class="masthead">
@@ -74,7 +74,10 @@
   <main id="game-layout" class="game-layout" aria-label="체스 대국">
     <section class="play-area" aria-label="체스판">
       <p id="mode-notice" class="mode-notice" role="status" hidden></p>
-      <p id="dog-notice" class="mode-notice dog-notice" role="status" hidden></p>
+      <div id="dog-notice" class="mode-notice dog-notice" hidden>
+        <p id="dog-notice-text" role="status"></p>
+        <button type="button" id="dog-locate" hidden>강아지 칸 보기</button>
+      </div>
       <div id="scp-tools" class="scp-tools" hidden>
         <div id="scp-preview" class="scp-preview"></div>
         <div class="scp-settings">
