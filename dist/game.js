@@ -63,8 +63,9 @@ let selection = null;
 let usingPower = false;
 let focusedSquare = 52;
 let pendingPromotion = null;
-let dogEncounter = null;
-const openDogArena = ChessDog.connect(get('dog-dialog'), { reducedMotion, onClose: closeDogArena });
+let boardEncounter = null;
+let selectedCompanion;
+const openDogArena = ChessDog.connect(get('dog-dialog'), { reducedMotion, onClose: closeBoardEncounter });
 
 const isParty = () => game instanceof ChessMultiplayer.MultiChess;
 const hasFog = () => mode === 'fog' || mode === 'chaos';
@@ -125,6 +126,7 @@ function partyLabel(side) {
 function renderParty() {
   const { size, position, history } = game;
   const { boss } = position;
+  const wild = position.capture?.wild;
   const bossProfile = boss && ChessMultiplayer.bosses[boss.id];
   const field = boss ?? position.arena;
   const realm = field?.realm;
@@ -142,7 +144,8 @@ function renderParty() {
   const status = game.status();
   renderSpectatorControls(status);
   const active = status.type === 'active';
-  const options = new Set(active && selection !== null && !usingPower ? game.moves(selection).map(move => move.to) : []);
+  const options = new Set(active && selection !== null && !usingPower
+    ? game.moves(selection).filter(move => move.companion === selectedCompanion).map(move => move.to) : []);
   const powers = new Set(active && usingPower ? game.powerOptions(selection) : []);
   const last = history.at(-1);
   const strikes = new Map();
@@ -173,6 +176,7 @@ function renderParty() {
     const unit = position.board[index];
     const coordinate = game.name(index);
     const dogHere = index === last?.dogSquare;
+    const animal = wild?.index === index ? ChessCapture.animals[wild.id] : null;
     const bossHere = bossUnits.get(index);
     const soldier = unit?.kind === 'soldier';
     const scpMinion = unit?.kind === 'scp-minion';
@@ -204,7 +208,7 @@ function renderParty() {
     tile.classList.toggle('selected', index === selection);
     tile.classList.toggle('last', last?.from === index || last?.to === index);
     tile.classList.toggle('reachable', options.has(index));
-    tile.classList.toggle('capture', options.has(index) && Boolean(unit || dogHere));
+    tile.classList.toggle('capture', options.has(index) && Boolean(unit || dogHere || animal));
     tile.classList.toggle('boss-square', Boolean(bossHere));
     tile.classList.toggle('boss-giant', Boolean(bossHere && bossHere.cells.length > 1));
     tile.classList.toggle('devil-hand-tile', bossHere?.id === 'glitch');
@@ -232,6 +236,7 @@ function renderParty() {
     tile.setAttribute('aria-label', [
       coordinate,
       dogHere && '작은 강아지',
+      animal && animal.rarity + ' ' + animal.name,
       bossHere ? ChessBosses.bossLabel(bossHere) + ' · HP ' + bossHere.hp + ' · ' + bossHere.phase + '페이즈'
         : concealed ? '안개 속'
           : scpMinion ? 'SCP-' + unit.scp + ' 미니언 · ' + ChessDimensions.scpNotes[unit.scp]
@@ -253,6 +258,7 @@ function renderParty() {
       options.has(index) && (bossHere ? '보스 공격 가능' : dogHere ? '강아지 잡기 가능' : soldier ? '군사 잡기 가능' : '이동 가능'),
     ].filter(Boolean).join(' '));
     if (dogHere) appendDog(tile);
+    if (animal) appendAnimal(tile, animal);
     if (unit?.side === position.turn && !frozen && active && !computerTurn()) tile.setAttribute('aria-pressed', String(index === selection));
     if (bossHere?.index === index) {
       const marker = element('span', 'boss-art');
@@ -532,6 +538,7 @@ function renderBoard(moves, status) {
   const caughtSpiders = new Set(last?.caughtSpiders);
   const fragment = document.createDocumentFragment();
   const { board: position, turn, walls, falling, stunned, balls, spiders, portals, scp } = game.position;
+  const wild = game.position.capture?.wild;
   board.classList.toggle('fog-board', hasFog());
 
   for (let visual = 0; visual < 64; visual++) {
@@ -559,6 +566,7 @@ function renderBoard(moves, status) {
     const coordinate = name(index);
     const option = destinations.get(index);
     const dogHere = index === last?.dogSquare;
+    const animal = wild?.index === index ? ChessCapture.animals[wild.id] : null;
     const hole = game.position.holes?.has(index);
     const risky = option && holeFalls(game.position, option).length > 0;
     const squareButton = element('button', 'square');
@@ -590,10 +598,11 @@ function renderBoard(moves, status) {
     squareButton.classList.toggle('scp-danger', Boolean(scpDanger));
     squareButton.classList.toggle('scp-affected', Boolean(last?.scpEffect?.cells.includes(index)));
     squareButton.classList.toggle('fusion-result', last?.craft !== undefined && last.to === index);
-    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || dogHere || spiderHere || option.capturedAt !== undefined)));
+    squareButton.classList.toggle('capture', Boolean(!fogged && option && (piece || dogHere || animal || spiderHere || option.capturedAt !== undefined)));
     const description = [
       coordinate,
       dogHere && '작은 강아지',
+      animal && animal.rarity + ' ' + animal.name,
       fogged && '안개 속',
       wall && '돌벽',
       hole && '구멍',
@@ -623,6 +632,7 @@ function renderBoard(moves, status) {
     }
     if (piece) squareButton.append(pieceNode(piece, colorOf(piece), recipe));
     if (dogHere) appendDog(squareButton);
+    if (animal) appendAnimal(squareButton, animal);
     if (scpHere || scpSpill) {
       const marker = element('span', scpHere ? 'scp-token' : 'scp-spill');
       if (scpHere) {
@@ -871,6 +881,7 @@ function renderDogNotice() {
   const lastMove = game.history.at(-1);
   const target = lastMove?.dogSquare;
   const waiting = mode === 'classic' && game.history.length < 2;
+  const dogEncounter = boardEncounter?.dogCaptured;
   const dogNotice = get('dog-notice');
   dogNotice.hidden = target === undefined && !waiting && !dogEncounter && !lastMove?.dogResult;
   get('dog-locate').hidden = target === undefined;
@@ -884,9 +895,47 @@ function renderDogNotice() {
   }
 }
 
+function renderCapturePanel() {
+  const { capture, turn } = game.position;
+  get('capture-panel').hidden = !capture;
+  if (!capture) return;
+  const { wild, pending, result, companions } = capture;
+  const wildAnimal = wild && ChessCapture.animals[wild.id];
+  const coordinate = wild ? (isParty() ? game.name(wild.index) : name(wild.index)) : '';
+  const encounterAnimal = pending && ChessCapture.animals[pending.id];
+  get('capture-locate').hidden = !wild;
+  updateText('capture-notice', pending ? colorName(pending.side) + '만 ' + encounterAnimal.name + ' 보스전에 들어가요.'
+    : wild ? wildAnimal.icon + ' ' + wildAnimal.rarity + ' · ' + wildAnimal.name + ' (' + coordinate + ') · 그 칸으로 이동해 잡으세요.'
+      : '한 수를 두면 새 동물이 나타나요.');
+  get('capture-result').hidden = !result;
+  if (result) {
+    updateText('capture-result', colorName(result.side) + ' · ' + ChessCapture.animals[result.id].name
+      + (result.outcome === 'won' ? ' 영입 성공' : ' 영입 실패'));
+  }
+  updateText('capture-roster-title', partyLabel(turn) + '의 동료');
+  const roster = companions[turn] ?? [];
+  const canUse = roster.length && !pending && !computerTurn() && game.status().type === 'active';
+  const controls = roster.map(({ id, cooldown }) => {
+    const animal = ChessCapture.animals[id];
+    const control = element('button', '', animal.icon + ' ' + animal.skill + (cooldown ? ' · ' + cooldown + '턴' : ''));
+    control.type = 'button';
+    control.dataset.companion = id;
+    control.title = '킹을 제외한 아군 기물이 ' + animal.detail + ' 이동해요.';
+    control.disabled = Boolean(cooldown) || !canUse;
+    control.setAttribute('aria-pressed', String(id === selectedCompanion));
+    return control;
+  });
+  get('capture-roster').replaceChildren(...(controls.length ? controls : [element('p', '', '아직 동료가 없어요.')]));
+  if (selectedCompanion) {
+    const animal = ChessCapture.animals[selectedCompanion];
+    get('capture-roster').append(element('p', '', '킹을 제외한 아군 기물을 골라 ' + animal.detail + ' 빈칸으로 이동하세요.'));
+  }
+}
+
 function render(changed = false) {
   const party = isParty();
   renderDogNotice();
+  renderCapturePanel();
   get('party-players').hidden = !party;
   const bossChoiceHost = get(game.position.boss?.id === 'glitch' ? 'glitch-boss-picker' : 'single-boss-picker');
   const bossChoiceControl = get('boss-choice');
@@ -900,7 +949,7 @@ function render(changed = false) {
     && !ChessDimensions.active(game.position.boss?.realm, 'crafting');
   get('scp-tools').hidden = !hasScp();
   if (hasScp()) updateScpPanel();
-  modeNotice.hidden = mode === 'classic' && !party;
+  modeNotice.hidden = mode === 'capture' || (mode === 'classic' && !party);
   if (party) {
     renderParty();
     return;
@@ -910,7 +959,7 @@ function render(changed = false) {
   const moves = legalMoves(game.position);
   const status = game.status(moves);
   renderSpectatorControls(status);
-  renderBoard(status.type === 'active' ? moves : [], status);
+  renderBoard(status.type === 'active' ? moves.filter(move => move.companion === selectedCompanion) : [], status);
   const selectedRecipe = game.position.crafted?.get(selection);
   const last = game.history.at(-1);
   const recipe = selectedRecipe ?? last?.craft;
@@ -1226,7 +1275,7 @@ function animateMove(move, reversed = false) {
   }
 }
 
-function play(from, to, promotion, duelWinner) {
+function play(from, to, promotion, duelWinner, companion) {
   if (isParty()) {
     if (!duelWinner && game.requiresDuel(from, to)) {
       const { board } = game.position;
@@ -1243,7 +1292,7 @@ function play(from, to, promotion, duelWinner) {
       startDuel(attacker, defender, winner => play(from, to, promotion, winner), cpu, appearances);
       return;
     }
-    finishMove(game.play(from, to, promotion, duelWinner));
+    finishMove(game.play(from, to, promotion, duelWinner, undefined, companion));
     return;
   }
   if (game.pvp && !duelWinner) {
@@ -1255,7 +1304,7 @@ function play(from, to, promotion, duelWinner) {
       return;
     }
   }
-  finishMove(game.play(from, to, promotion, duelWinner));
+  finishMove(game.play(from, to, promotion, duelWinner, companion));
 }
 
 function animateGlitchLine(from, to, kind) {
@@ -1353,7 +1402,7 @@ function animateBossAction(action) {
 
 function finishMove(move) {
   if (!move) return;
-  if (mode === 'classic') ChessDog.follow(game, move, dogLegalMoves);
+  if (mode === 'classic') ChessDog.follow(game, move, currentLegalMoves);
   const hitBoss = move.bossDamage !== undefined && !move.bossDefeated;
   focusedSquare = move.realmMove?.portal?.to ?? move.realmFall ?? move.gearWarp?.to ?? move.portal?.to
     ?? (move.hit || move.power || hitBoss ? move.from : move.to);
@@ -1361,6 +1410,7 @@ function finishMove(move) {
   if (fall) focusedSquare = fall.hole;
   selection = null;
   usingPower = false;
+  selectedCompanion = undefined;
   render(true);
   if (isParty()) {
     if (!reducedMotion.matches) {
@@ -1380,8 +1430,8 @@ function finishMove(move) {
       animateBossAction(move.bossAction);
     }
   } else animateMove(move);
-  if (move.dogCaptured) {
-    beginDogArena(move);
+  if (move.dogCaptured || move.animal) {
+    beginBoardEncounter(move);
     return;
   }
   scheduleComputer();
@@ -1394,26 +1444,43 @@ function appendDog(tile) {
   tile.append(token);
 }
 
-function dogLegalMoves() {
+function appendAnimal(tile, animal) {
+  tile.classList.add('animal-square');
+  tile.style.setProperty('--animal-color', animal.color);
+  const icon = element('span', 'animal-token', animal.icon);
+  icon.setAttribute('aria-hidden', 'true');
+  tile.append(icon);
+}
+
+function currentLegalMoves() {
   return isParty() ? game.moves() : legalMoves(game.position);
 }
 
-function beginDogArena(move) {
+function beginBoardEncounter(move) {
   clearTimeout(computerTimer);
-  dogEncounter = move;
+  boardEncounter = move;
   get('game-layout').inert = get('game-header').inert = true;
   renderDogNotice();
+  renderCapturePanel();
   const visual = perspective === 'w' ? move.to : game.position.board.length - 1 - move.to;
   const size = game.size ?? 8;
   board.style.setProperty('--dog-x', (visual % size + .5) * 100 / size + '%');
   board.style.setProperty('--dog-y', (Math.floor(visual / size) + .5) * 100 / size + '%');
   board.classList.add('dog-rift');
-  setTimeout(() => openDogArena(game.position.board, watching()), reducedMotion.matches ? 250 : 1250);
+  const { animal } = move;
+  if (animal) {
+    const army = game.position.board.filter(unit => unit && (isParty() ? unit.side : colorOf(unit)) === animal.side);
+    const encounter = { animal: ChessCapture.animals[animal.id], owner: partyLabel(animal.side) };
+    setTimeout(() => openDogArena(army, isComputer(animal.side), encounter), reducedMotion.matches ? 250 : 900);
+  } else {
+    setTimeout(() => openDogArena(game.position.board, watching()), reducedMotion.matches ? 250 : 1250);
+  }
 }
 
-function closeDogArena(result) {
-  dogEncounter.dogResult = result;
-  dogEncounter = null;
+function closeBoardEncounter(result) {
+  if (boardEncounter.animal) game.resolveCapture(result);
+  else boardEncounter.dogResult = result;
+  boardEncounter = null;
   board.classList.remove('dog-rift');
   get('game-layout').inert = get('game-header').inert = false;
   render(true);
@@ -1422,21 +1489,21 @@ function closeDogArena(result) {
 }
 
 function canPlayComputer() {
-  return computerTurn() && !dogEncounter && !restartDialog.open && !recipeDialog.open && !get('duel-dialog').open
+  return computerTurn() && !boardEncounter && !restartDialog.open && !recipeDialog.open && !get('duel-dialog').open
     && game.status().type === 'active';
 }
 
 function playComputer() {
   if (!canPlayComputer()) return;
-  const target = game.history.at(-1)?.dogSquare;
-  const dogMove = target === undefined ? null : dogLegalMoves().find(option => option.to === target);
-  const move = dogMove ?? (isParty() ? game.choose() : ChessComputer.chooseMove(game.position));
+  const target = game.position.capture?.wild?.index ?? game.history.at(-1)?.dogSquare;
+  const animalMove = target === undefined ? null : currentLegalMoves().find(option => option.to === target);
+  const move = animalMove ?? (isParty() ? game.choose() : ChessComputer.chooseMove(game.position));
   if (move?.power) finishMove(game.power(move.from, move.to));
   else if (move?.fuse) {
     if (isParty()) play(move.from, move.to);
     else finishMove(game.fuse(move.from, move.to));
   }
-  else if (move) play(move.from, move.to, move.promotion);
+  else if (move) play(move.from, move.to, move.promotion, undefined, move.companion);
 }
 
 function scheduleComputer() {
@@ -1451,11 +1518,21 @@ function scheduleComputer() {
   }, delay);
 }
 
-get('dog-locate').addEventListener('click', () => {
-  const target = game.history.at(-1)?.dogSquare;
+function locateOnBoard(target) {
   if (target === undefined) return;
   squareAt(target)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   focusSquare(target);
+}
+
+get('dog-locate').addEventListener('click', () => locateOnBoard(game.history.at(-1)?.dogSquare));
+get('capture-locate').addEventListener('click', () => locateOnBoard(game.position.capture?.wild?.index));
+get('capture-roster').addEventListener('click', event => {
+  const control = event.target.closest('button[data-companion]:enabled');
+  if (!control) return;
+  const id = control.dataset.companion;
+  selectedCompanion = selectedCompanion === id ? undefined : id;
+  render();
+  focusSquare(focusedSquare);
 });
 
 spectatorToggle.addEventListener('click', () => {
@@ -1493,9 +1570,9 @@ function selectSquare(index) {
       play(selection, index);
       return;
     }
-    const options = selection === null ? [] : game.moves(selection).filter(move => move.to === index);
+    const options = selection === null ? [] : game.moves(selection).filter(move => move.to === index && move.companion === selectedCompanion);
     if (options[0]?.promotion) openPromotion(selection, index, options);
-    else if (options.length) play(selection, index);
+    else if (options.length) play(selection, index, undefined, undefined, selectedCompanion);
     else {
       selection = position.board[index]?.side === position.turn && selection !== index ? index : null;
       render();
@@ -1513,11 +1590,11 @@ function selectSquare(index) {
       return;
     }
   }
-  const options = selection === null ? [] : legalMoves(position, selection).filter(move => move.to === index);
+  const options = selection === null ? [] : legalMoves(position, selection).filter(move => move.to === index && move.companion === selectedCompanion);
   if (options.length && options[0].promotion) {
     openPromotion(selection, index, options);
   } else if (options.length) {
-    play(selection, index);
+    play(selection, index, undefined, undefined, selectedCompanion);
   } else {
     const piece = position.board[index];
     selection = index !== selection && piece && !position.stunned?.has(index)
@@ -1543,8 +1620,9 @@ board.addEventListener('keydown', event => {
   const size = isParty() ? game.size : 8;
   const directions = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   const direction = directions[event.key];
-  if (event.key === 'Escape' && selection !== null) {
+  if (event.key === 'Escape' && (selection !== null || selectedCompanion)) {
     if (usingPower) usingPower = false;
+    else if (selectedCompanion) selectedCompanion = undefined;
     else selection = null;
     render();
   }
@@ -1585,6 +1663,7 @@ undo.addEventListener('click', () => {
   }
   selection = null;
   usingPower = false;
+  selectedCompanion = undefined;
   render(true);
   if (isParty()) {
     if (!paired && !reducedMotion.matches && move.bossDamage === undefined && !move.gearWarp && !move.bossAction?.movement) slidePiece(move.to, move.from);
@@ -1657,6 +1736,7 @@ function reset(settings) {
   game = playerCount > 2 || ['boss', 'siege'].includes(mode) ? new ChessMultiplayer.MultiChess(playerCount, {
     mode, scp: scpChoice, boss: mode === 'siege' ? 'all' : mode === 'boss' ? bossChoice : null,
   }) : new Chess(undefined, {
+    capture: mode === 'capture',
     chaos: mode === 'chaos',
     walls: mode === 'walls',
     mines: mode === 'mines',
@@ -1673,6 +1753,7 @@ function reset(settings) {
   perspective = 'w';
   selection = null;
   usingPower = false;
+  selectedCompanion = undefined;
   focusedSquare = playerCount === 7
     ? game.position.board.findIndex(unit => unit?.side === 'w' && unit.kind === 'p')
     : isParty() ? game.size * (game.size - 2) + Math.floor(game.size / 2) : 52;

@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessMultiplayer = ((bossRules, dimensions) => {
+const ChessMultiplayer = ((bossRules, dimensions, captureRules) => {
   const sides = ['w', 'b', 'r', 'u', 'g', 'y', 'v'];
   const armies = 'rnbqkbnr';
   const straight = [[-1, 0], [0, 1], [1, 0], [0, -1]];
@@ -19,7 +19,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
   const { profiles: bosses, damage: bossDamage } = bossRules;
 
   class MultiChess {
-    constructor(count, { boss = null, mode = 'classic', scp = '096' } = {}) {
+    constructor(count, { boss = null, mode = 'classic', scp = '096', random = Math.random } = {}) {
       const wide = count === 7;
       const corrupted = boss === 'glitch' || boss === 'all';
       const bossSize = boss === 'otter' ? 8 + count * 2 : 0;
@@ -28,6 +28,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       this.corner = corrupted ? 2 : homeStart;
       this.sides = sides.slice(0, count);
       this.history = [];
+      this.random = random;
       const edge = this.size - 1;
       const homes = {
         w: (at, depth) => [edge - depth, at],
@@ -50,7 +51,8 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         }
       }
       this.position = { board, turn: 'w', alive: this.sides };
-      if (!boss && mode !== 'classic') {
+      if (mode === 'capture') this.position.capture = captureRules.create();
+      if (!boss && mode !== 'classic' && mode !== 'capture') {
         const arena = { competitive: true, ply: 0, frozen: new Map(), spikes: new Map() };
         arena.realm = dimensions.create(this, arena, board, 0, mode, scp);
         this.position.arena = arena;
@@ -132,6 +134,13 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
           }
         }
       }
+      if (position.capture) {
+        options.push(...captureRules.moves(position, onlyFrom, {
+          sideOf: unit => unit.side, kindOf: unit => unit.kind,
+          offset: (from, dy, dx) => this.offset(from, dy, dx),
+          canLand: (unit, to) => unit.kind !== 'p' || this.pawnForward(to, unit.side) !== -1,
+        }));
+      }
       return options;
     }
 
@@ -183,12 +192,16 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       return power ? this.play(from, to, undefined, undefined, power) : null;
     }
 
-    play(from, to, promotion, duelWinner, power) {
+    play(from, to, promotion, duelWinner, power, companion) {
+      if (this.position.capture?.pending) return null;
       const fusion = !power && this.fusion(from, to);
-      if (this.status().type !== 'active' || (!power && !fusion && !this.moves(from).some(move => move.to === to && move.promotion === promotion))) return null;
+      if (this.status().type !== 'active' || (!power && !fusion && !this.moves(from).some(move =>
+        move.to === to && move.promotion === promotion && move.companion === companion
+      ))) return null;
       const before = this.position;
       const board = before.board.slice();
       const moving = board[from];
+      const capture = before.capture && captureRules.advance(before.capture, before.turn, companion);
       let arena = before.arena;
       const field = before.boss ?? arena;
       const hole = fusion || power ? -1 : dimensions.hole(this, field, from, to);
@@ -269,7 +282,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         for (let i = 1; alive.length > minimum && i <= this.sides.length; i++) {
           turn = this.sides[(this.sides.indexOf(before.turn) + i) % this.sides.length];
           if (!alive.includes(turn)) continue;
-          const position = { board, turn, boss, arena };
+          const position = { board, turn, boss, arena, capture };
           if (this.moves(undefined, position).length || this.craftAction(position)) break;
           remove(turn);
         }
@@ -283,6 +296,13 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
         : lost ? this.name(from) + ' 결투 패배' : hitBoss ? this.name(from) + ' → ' + bossRules.bossLabel(victim) + ' · 피해 ' + hit.inflicted + (hit.shield ? ' · 방어 ' + hit.shield : '')
         : this.name(from) + (captured ? '×' : '–') + this.name(to) + (promotion ? '=' + promotion.toUpperCase() : '');
       const record = { from, to, before, san, captured, eliminated };
+      if (capture) {
+        this.position.capture = capture;
+        const result = captureRules.follow(this.position, record, before.turn, () => this.moves(), this.size, this.random);
+        this.position.capture = result.state;
+        if (result.animal) record.animal = result.animal;
+        if (companion) record.companion = companion;
+      }
       if (power) record.power = power;
       if (realmMove && Object.keys(realmMove).length) record.realmMove = realmMove;
       if (hole !== -1) record.realmFall = hole;
@@ -294,6 +314,13 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
       if (bossAction?.strike) record.bossStrike = bossAction.strike;
       this.history.push(record);
       return record;
+    }
+
+    resolveCapture(outcome) {
+      const state = captureRules.settle(this.position.capture, outcome);
+      if (!state) return false;
+      this.position = { ...this.position, capture: state };
+      return true;
     }
 
     choose() {
@@ -400,6 +427,7 @@ const ChessMultiplayer = ((bossRules, dimensions) => {
 })(
   typeof module === 'undefined' ? ChessBosses : require('./bosses.js'),
   typeof module === 'undefined' ? ChessDimensions : require('./dimensions.js'),
+  typeof module === 'undefined' ? ChessCapture : require('./capture.js'),
 );
 
 if (typeof module !== 'undefined') module.exports = ChessMultiplayer;

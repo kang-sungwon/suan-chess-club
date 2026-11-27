@@ -1,6 +1,6 @@
 'use strict';
 
-const ChessRules = ((craftingRules, scpRules) => {
+const ChessRules = ((craftingRules, scpRules, captureRules) => {
   const files = 'abcdefgh';
   const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const diagonals = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
@@ -242,6 +242,7 @@ const ChessRules = ((craftingRules, scpRules) => {
     const rights = moveRights(position.rights, piece, from, to);
     const halfmove = captured || piece.toLowerCase() === 'p' ? 0 : position.halfmove + 1;
     const next = { board, turn: opposite(turn), rights, ep, halfmove };
+    if (position.capture) next.capture = captureRules.advance(position.capture, turn, move.companion);
     if (position.chaos) next.chaos = true;
     if (position.holes) next.holes = position.holes;
     if (position.scp) {
@@ -374,7 +375,14 @@ const ChessRules = ((craftingRules, scpRules) => {
   function legalMoves(position, from) {
     if (position.mineLoss || position.duelLoss || position.holeLoss || position.scpLoss) return [];
     const { turn, falling, walls } = position;
-    return pseudoMoves(position, from).filter(move => {
+    const moves = pseudoMoves(position, from);
+    if (position.capture) {
+      moves.push(...captureRules.moves(position, from, {
+        sideOf: colorOf, kindOf: piece => piece.toLowerCase(), offset,
+        canLand: (piece, to) => !['P', 'p'].includes(piece) || row(to) !== (piece === 'P' ? 0 : 7),
+      }));
+    }
+    return moves.filter(move => {
       const next = advance(position, move);
       if (inCheck(next, turn)) return false;
       return !falling || !inCheck({ ...next, walls }, turn);
@@ -738,6 +746,7 @@ const ChessRules = ((craftingRules, scpRules) => {
     const chessKey = position.board.map(piece => piece ?? '.').join('') + position.turn + position.rights + (hasEnPassant ? position.ep : '-');
     const squaresKey = squares => [...squares].sort((a, b) => a - b).join(',');
     const keys = [chessKey];
+    if (position.capture) keys.push(captureRules.key(position.capture));
     if (position.scp) {
       const { id, index, ply, blocked, frozen, paralyzed } = position.scp;
       keys.push(id, index, ply % scpRules.catalog[id].interval, squaresKey(blocked), frozen ?? '-', squaresKey(paralyzed ?? []));
@@ -842,11 +851,13 @@ const ChessRules = ((craftingRules, scpRules) => {
   class Chess {
     constructor(fen, {
       walls = false, mines = false, billiards = false, killer = false, spiders = false,
-      portals = false, reinforcements = false, pvp = false, crafting = false, holes = false, scp = null, chaos = false, random = Math.random,
+      portals = false, reinforcements = false, pvp = false, crafting = false, holes = false, scp = null, chaos = false,
+      capture = false, random = Math.random,
     } = {}) {
       this.random = random;
       this.pvp = pvp || chaos;
       this.position = fromFen(fen);
+      if (capture) this.position.capture = captureRules.create();
       if (chaos) this.position.chaos = true;
       if (scp || chaos) this.position.scp = scpRules.start(scp ?? '096', this.position.board);
       if (walls || chaos) this.position = warnOfRocks(this.position, random);
@@ -887,7 +898,7 @@ const ChessRules = ((craftingRules, scpRules) => {
         return { type: check ? 'checkmate' : 'stalemate', check };
       }
       const { board, walls, crafted } = this.position;
-      const materialDraw = walls || this.pvp || crafted || this.position.holes || this.position.scp
+      const materialDraw = walls || this.pvp || crafted || this.position.holes || this.position.scp || this.position.capture
         ? board.every(piece => !piece || piece.toLowerCase() === 'k')
         : insufficientMaterial(board);
       const reserves = this.position.reserves;
@@ -899,10 +910,11 @@ const ChessRules = ((craftingRules, scpRules) => {
       return { type: 'active', check };
     }
 
-    play(from, to, promotion, duelWinner) {
+    play(from, to, promotion, duelWinner, companion) {
+      if (this.position.capture?.pending) return null;
       const moves = legalMoves(this.position);
       if (this.status(moves).type !== 'active') return null;
-      const move = moves.find(option => option.from === from && option.to === to && option.promotion === promotion);
+      const move = moves.find(option => option.from === from && option.to === to && option.promotion === promotion && option.companion === companion);
       if (!move) return null;
       const before = this.position;
       const hit = durableHit(before, move);
@@ -915,12 +927,17 @@ const ChessRules = ((craftingRules, scpRules) => {
       const arrived = !defenderWon && !hit && !fellShort;
       const captured = arrived ? target : null;
       const caughtSpider = arrived && before.spiders?.includes(to);
-      const san = notation(before, move, moves, target || caughtSpider);
+      const san = notation(before, move, moves.filter(option => option.companion === companion), target || caughtSpider);
       this.position = defenderWon ? loseDuel(before, from)
         : before.holes && !hit ? resolveHoles(before, move, falls) : advance(before, move);
       const events = variantEvents(before, this.position, move, {
         arrived, captured, stationary: defenderWon || Boolean(hit), random: this.random,
       });
+      if (this.position.capture) {
+        const result = captureRules.follow(this.position, move, before.turn, () => legalMoves(this.position), 8, this.random);
+        this.position.capture = result.state;
+        if (result.animal) events.animal = result.animal;
+      }
       this.keys.push(positionKey(this.position));
       const status = this.status();
       const suffix = status.type === 'checkmate' ? '#' : status.check ? '+' : '';
@@ -930,6 +947,14 @@ const ChessRules = ((craftingRules, scpRules) => {
       if (falls.length) record.falls = falls;
       this.history.push(record);
       return record;
+    }
+
+    resolveCapture(outcome) {
+      const state = captureRules.settle(this.position.capture, outcome);
+      if (!state) return false;
+      this.position = { ...this.position, capture: state };
+      this.keys[this.keys.length - 1] = positionKey(this.position);
+      return true;
     }
 
     fuse(from, to) {
@@ -976,6 +1001,7 @@ const ChessRules = ((craftingRules, scpRules) => {
 })(
   typeof module === 'undefined' ? ChessCraft : require('./craft.js'),
   typeof module === 'undefined' ? ChessScp : require('./scp.js'),
+  typeof module === 'undefined' ? ChessCapture : require('./capture.js'),
 );
 
 if (typeof module !== 'undefined') module.exports = ChessRules;

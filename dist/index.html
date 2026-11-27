@@ -6,21 +6,22 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=find-dog">
+  <link rel="stylesheet" href="style.css?v=capture-mode">
   <script src="craft.js?v=multiplayer-modes" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=multiplayer-modes" defer></script>
-  <script src="rules.js?v=ai-spectator" defer></script>
+  <script src="capture.js?v=capture-mode" defer></script>
+  <script src="rules.js?v=capture-mode" defer></script>
   <script src="computer.js?v=ai-spectator" defer></script>
   <script src="otter.js?v=demon-dimensions" defer></script>
   <script src="machine.js?v=demon-dimensions" defer></script>
   <script src="glitch.js?v=demon-dimensions" defer></script>
   <script src="dimensions.js?v=multiplayer-modes" defer></script>
   <script src="bosses.js?v=demon-dimensions" defer></script>
-  <script src="multiplayer.js?v=multiplayer-modes" defer></script>
+  <script src="multiplayer.js?v=capture-mode" defer></script>
   <script src="duel.js?v=multiplayer-modes" defer></script>
-  <script src="dog.js?v=rift-dog" defer></script>
-  <script src="game.js?v=find-dog" defer></script>
+  <script src="dog.js?v=capture-mode" defer></script>
+  <script src="game.js?v=capture-mode" defer></script>
 </head>
 <body>
   <header id="game-header" class="masthead">
@@ -56,6 +57,7 @@
             <option value="chaos">13번 · 막장 모드</option>
             <option value="boss">14번 · 보스 대결</option>
             <option value="siege">15번 · 보스 총공세</option>
+            <option value="capture">16번 · 캡처 모드</option>
           </select>
         </label>
         <label class="mode-picker">
@@ -78,6 +80,15 @@
         <p id="dog-notice-text" role="status"></p>
         <button type="button" id="dog-locate" hidden>강아지 칸 보기</button>
       </div>
+      <section id="capture-panel" class="capture-panel" aria-label="캡처 모드" hidden>
+        <div class="capture-wild">
+          <p id="capture-notice" role="status"></p>
+          <button type="button" id="capture-locate" hidden>동물 칸 보기</button>
+        </div>
+        <p id="capture-result" role="status" hidden></p>
+        <h2 id="capture-roster-title">동료</h2>
+        <div id="capture-roster" class="capture-roster"></div>
+      </section>
       <div id="scp-tools" class="scp-tools" hidden>
         <div id="scp-preview" class="scp-preview"></div>
         <div class="scp-settings">
@@ -179,10 +190,11 @@
         <span class="dog-head"><i></i><i></i><b></b></span>
         <span class="dog-collar"></span>
       </div>
+      <span id="animal-portrait" class="animal-portrait" hidden></span>
     </div>
     <div class="dog-health">
-      <div><label for="dog-boss-hp">거대 강아지 <span id="dog-boss-score"></span></label><progress id="dog-boss-hp" max="145"></progress></div>
-      <div><label for="dog-team-hp">기물 연합 <span id="dog-team-score"></span></label><progress id="dog-team-hp" max="100"></progress></div>
+      <div><label for="dog-boss-hp"><span id="dog-boss-name">거대 강아지</span> <span id="dog-boss-score"></span></label><progress id="dog-boss-hp" max="145"></progress></div>
+      <div><label for="dog-team-hp"><span id="dog-team-name">기물 연합</span> <span id="dog-team-score"></span></label><progress id="dog-team-hp" max="100"></progress></div>
     </div>
     <p id="dog-status" role="status"></p>
     <div id="dog-field" class="dog-field" tabindex="0" role="group" aria-label="강아지 보스전 조작"></div>

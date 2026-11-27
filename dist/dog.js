@@ -53,18 +53,20 @@ const ChessDog = (() => {
     move.dogSince = history.length;
   }
 
-  function create(board) {
+  function create(board, animal) {
     const kinds = new Set(board.filter(Boolean).map(unit => typeof unit === 'string' ? unit.toLowerCase() : unit.kind));
     const roster = Object.entries(weapons).filter(([id]) => kinds.has(id)).map(([id, [icon, name, damage]]) => ({ id, icon, name, damage }));
     if (!roster.length) roster.push({ id: 'k', icon: '♚', name: '킹 · 왕실 반격', damage: 25 });
-    const state = { roster, fighter: 0, health: 100, maxHp: 145, hp: 145, cell: 17, round: 0, phase: 1 };
+    const hp = animal?.hp ?? 145;
+    const state = { roster, fighter: 0, health: 100, maxHp: hp, hp, cell: 17, round: 0, phase: 1, animal };
     warn(state);
     return state;
   }
 
   function warn(state) {
     const pool = state.phase === 1 ? 3 : patterns.length;
-    const [name, hits] = patterns[state.round % pool];
+    const offset = state.animal ? state.animal.id.charCodeAt(0) % pool : 0;
+    const [name, hits] = patterns[(state.round + offset) % pool];
     state.stage = 'warning';
     state.name = name;
     state.hazards = cells.filter(cell => hits(cell, state.cell));
@@ -73,7 +75,8 @@ const ChessDog = (() => {
 
   function advance(state) {
     if (state.stage === 'warning') {
-      if (state.hazards.includes(state.cell)) state.health = Math.max(0, state.health - (state.phase === 1 ? 17 : 23));
+      const damage = (state.animal?.damage ?? 17) + (state.phase === 2 ? 6 : 0);
+      if (state.hazards.includes(state.cell)) state.health = Math.max(0, state.health - damage);
       state.stage = state.health ? 'impact' : 'lost';
     } else if (state.stage === 'impact') {
       state.stage = 'counter';
@@ -112,7 +115,8 @@ const ChessDog = (() => {
     const bossHp = find('dog-boss-hp');
     const teamHp = find('dog-team-hp');
     const phase = find('dog-phase');
-    const boss = find('dog-portrait');
+    const dogPortrait = find('dog-portrait');
+    const animalPortrait = find('animal-portrait');
     const attack = find('dog-counter');
     const end = find('dog-exit');
     const tiles = cells.map(() => field.appendChild(document.createElement('span')));
@@ -121,6 +125,7 @@ const ChessDog = (() => {
     let state;
     let automatic;
     let timer;
+    let owner;
 
     function render() {
       const finished = state.stage === 'won' || state.stage === 'lost';
@@ -151,8 +156,8 @@ const ChessDog = (() => {
         warning: state.name + ' 예고 · 표시된 칸을 피하세요!',
         impact: state.name + '!',
         counter: '지금 반격하세요!',
-        won: '연합 승리! 거대한 강아지가 진정했어요.',
-        lost: '연합 패배. 체스판으로 돌아갈 수 있어요.',
+        won: state.animal ? owner + ' 팀이 새 동료를 얻었어요!' : '연합 승리! 거대한 강아지가 진정했어요.',
+        lost: state.animal ? '동물이 달아났어요. 체스 대국을 이어가세요.' : '연합 패배. 체스판으로 돌아갈 수 있어요.',
       };
       status.textContent = messages[state.stage];
       render();
@@ -160,13 +165,14 @@ const ChessDog = (() => {
         end.focus();
         return;
       }
-      const duration = ({ warning: state.phase === 1 ? 1150 : 850, impact: 330, counter: 1450 })[state.stage];
+      const warning = (state.animal?.warning ?? 1150) - (state.phase === 2 ? 300 : 0);
+      const duration = ({ warning, impact: 330, counter: 1450 })[state.stage];
       timer = setTimeout(() => {
         if (automatic && state.stage === 'warning') dodge(state);
         if (automatic && state.stage === 'counter' && counter()) return;
         advance(state);
         showStage();
-      }, duration);
+      }, automatic && state.animal ? duration * .55 : duration);
     }
 
     function counter() {
@@ -174,6 +180,7 @@ const ChessDog = (() => {
       const phaseBefore = state.phase;
       if (!strike(state)) return false;
       if (!reducedMotion.matches) {
+        const boss = state.animal ? animalPortrait : dogPortrait;
         const from = actor.getBoundingClientRect();
         const to = boss.getBoundingClientRect();
         const startX = from.left + from.width / 2;
@@ -239,9 +246,19 @@ const ChessDog = (() => {
       onClose(dialog.returnValue);
     });
 
-    return (board, watch) => {
-      state = create(board);
+    return (board, watch, encounter) => {
+      const animal = encounter?.animal;
+      state = create(board, animal);
       automatic = watch;
+      owner = encounter?.owner;
+      dialog.classList.toggle('animal-arena', Boolean(animal));
+      dialog.style.setProperty('--animal-color', animal?.color ?? '');
+      find('dog-title').textContent = animal ? owner + ' 단독 보스전 · ' + animal.name : '균열의 거대 강아지';
+      find('dog-boss-name').textContent = animal ? animal.rarity + ' · HP' : '거대 강아지';
+      find('dog-team-name').textContent = animal ? owner + ' 팀' : '기물 연합';
+      dogPortrait.hidden = Boolean(animal);
+      animalPortrait.hidden = !animal;
+      animalPortrait.textContent = animal?.icon ?? '';
       find('dog-controls').hidden = automatic;
       find('dog-instructions').textContent = automatic ? 'AI가 기물 연합을 조종하고 있어요.' : '방향키·WASD로 피하고, 스페이스바로 반격하세요.';
       dialog.showModal();

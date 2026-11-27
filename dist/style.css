@@ -213,6 +213,38 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
   font-size: calc(73cqw / var(--columns, 8));
   pointer-events: none;
 }
+.capture-panel {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid #5d7058;
+  border-radius: 9px;
+  background: #28362c;
+  font-size: .88rem;
+}
+.capture-wild, .capture-roster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.capture-wild { justify-content: space-between; }
+.capture-panel h2 { font-size: .82rem; color: #c4d0bd; }
+#capture-result { color: #ffde91; }
+.capture-panel button { min-height: 37px; padding-inline: 9px; }
+.capture-panel button[aria-pressed="true"] { color: #281c08; background: var(--gold); }
+.capture-roster p { color: #cad5c3; font-size: .8rem; }
+.square.animal-square {
+  background: color-mix(in srgb, var(--animal-color), #2d3b34 25%);
+  box-shadow: inset 0 0 0 3px #435043, inset 0 0 0 5px var(--animal-color);
+}
+.square .animal-token {
+  z-index: 2;
+  font-size: calc(73cqw / var(--columns, 8));
+  line-height: 1;
+  pointer-events: none;
+}
 .board.dog-rift {
   animation: dog-board-rift 1.25s forwards;
 }
@@ -661,6 +693,20 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 }
 .dog-arena[data-phase="2"] .dog-head i {
   background: radial-gradient(ellipse at 50% 63%, #fff6b6 0 22%, #f8ab62 28%, #553343 68%);
+}
+.animal-arena { border-color: var(--animal-color); }
+.animal-arena .dog-boss-scene {
+  place-items: center;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--animal-color), #302534 33%) 0%, #2e2734 71%);
+}
+.animal-portrait {
+  display: block;
+  font-size: clamp(58px, 15dvh, 112px);
+  line-height: 1;
+  filter: drop-shadow(0 6px 8px #251c2a);
+}
+.animal-arena[data-phase="2"] .animal-portrait {
+  filter: drop-shadow(0 0 12px #fa9f61);
 }
 .dog-health {
   display: grid;
