@@ -47,17 +47,29 @@ h1 { font-size: 1.26rem; letter-spacing: -.045em; }
 }
 .match-settings {
   display: flex;
+  align-items: end;
   gap: 8px;
   margin-left: auto;
 }
+.match-settings button.primary {
+  min-height: 40px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
 .mode-picker {
+  display: grid;
+  gap: 3px;
   position: relative;
   min-width: 0;
+}
+.mode-picker > span {
+  color: var(--muted);
+  font-size: .75rem;
 }
 .mode-picker::after {
   content: "";
   position: absolute;
-  top: calc(50% - 4px);
+  bottom: 17px;
   right: 13px;
   width: 7px;
   height: 7px;
@@ -531,13 +543,6 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
   .mode-picker select { font-size: .8125rem; padding-inline: 7px 25px; }
   .mode-picker::after { right: 10px; }
 }
-@media (max-width: 460px) {
-  .masthead-inner { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
-  .match-settings { width: 100%; margin-left: 0; }
-  .mode-picker:first-child { flex: 1; }
-  .mode-picker select { width: 100%; }
-}
-
 .duel-arena {
   width: min(760px, calc(100% - 22px));
   max-height: calc(100dvh - 22px);
@@ -856,9 +861,9 @@ dialog p { color: var(--muted); margin: 8px 0 20px; }
 .square.boss-struck { animation: boss-strike .7s ease-out; }
 @keyframes boss-strike { from { background-color: #ea7751; box-shadow: inset 0 0 12px 3px #ffd6a2; } }
 @media (prefers-reduced-motion: reduce) { .square.boss-struck { animation: none; } }
-@media (max-width: 590px) {
+@media (max-width: 690px) {
   .masthead-inner { flex-wrap: wrap; gap: 8px 12px; padding-block: 10px; }
-  .match-settings { display: grid; grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr); width: 100%; margin-left: 0; }
+  .match-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin-left: 0; }
   .mode-picker select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 }
 

@@ -16,6 +16,8 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const modePicker = get('game-mode');
 const opponentPicker = get('opponent');
 const playerPicker = get('player-count');
+const matchSettings = get('match-settings');
+const applyMatchSettings = get('apply-match-settings');
 const bossPicker = get('boss-kind');
 const modeNotice = get('mode-notice');
 const scpPicker = get('scp-kind');
@@ -1555,16 +1557,26 @@ powerButton.addEventListener('click', () => {
   focusSquare(selection);
 });
 
+function updateMatchSettings() {
+  const count = Number(playerPicker.value);
+  opponentPicker.options[0].textContent = count + '인 대전';
+  applyMatchSettings.disabled = modePicker.value === mode && opponentPicker.value === opponent && count === playerCount;
+}
+
+function syncMatchSettings() {
+  modePicker.value = mode;
+  opponentPicker.value = opponent;
+  playerPicker.value = String(playerCount);
+  updateMatchSettings();
+}
+
 function reset(settings) {
   clearTimeout(computerTimer);
   ({ mode, opponent, scpChoice, playerCount, bossChoice } = settings);
-  modePicker.value = mode;
-  opponentPicker.value = opponent;
+  syncMatchSettings();
   scpPicker.value = scpChoice;
-  playerPicker.value = String(playerCount);
   bossPicker.value = bossChoice;
   spectatorPaused = false;
-  opponentPicker.options[0].textContent = playerCount + '인 대전';
   game = playerCount > 2 || ['boss', 'siege'].includes(mode) ? new ChessMultiplayer.MultiChess(playerCount, {
     mode, scp: scpChoice, boss: mode === 'siege' ? 'all' : mode === 'boss' ? bossChoice : null,
   }) : new Chess(undefined, {
@@ -1602,20 +1614,11 @@ function requestNewGame(changes = {}) {
     restartDialog.showModal();
   }
 }
-modePicker.addEventListener('change', () => {
-  const requestedMode = modePicker.value;
-  modePicker.value = mode;
-  if (requestedMode !== mode) requestNewGame({ mode: requestedMode });
-});
-opponentPicker.addEventListener('change', () => {
-  const requestedOpponent = opponentPicker.value;
-  opponentPicker.value = opponent;
-  if (requestedOpponent !== opponent) requestNewGame({ opponent: requestedOpponent });
-});
-playerPicker.addEventListener('change', () => {
-  const requestedCount = Number(playerPicker.value);
-  playerPicker.value = String(playerCount);
-  if (requestedCount !== playerCount) requestNewGame({ playerCount: requestedCount });
+matchSettings.addEventListener('change', updateMatchSettings);
+matchSettings.addEventListener('submit', event => {
+  event.preventDefault();
+  if (applyMatchSettings.disabled) return;
+  requestNewGame({ mode: modePicker.value, opponent: opponentPicker.value, playerCount: Number(playerPicker.value) });
 });
 bossPicker.append(...Object.entries(ChessMultiplayer.bosses).map(([id, boss]) => {
   const option = element('option', '', boss.difficulty + ' · ' + boss.name);
@@ -1653,12 +1656,13 @@ scpPicker.addEventListener('change', () => {
 get('restart').addEventListener('click', () => requestNewGame());
 restartDialog.addEventListener('close', () => {
   if (restartDialog.returnValue === 'restart') reset(pendingGame);
-  else scheduleComputer();
+  else {
+    syncMatchSettings();
+    scheduleComputer();
+  }
 });
 
-modePicker.value = mode;
-opponentPicker.value = opponent;
+syncMatchSettings();
 scpPicker.value = scpChoice;
-playerPicker.value = String(playerCount);
 bossPicker.value = bossChoice;
 render(true);

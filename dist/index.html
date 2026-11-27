@@ -6,7 +6,7 @@
   <meta name="description" content="한 화면에서 최대 일곱 명이 즐기는 한국어 체스 게임">
   <meta name="theme-color" content="#18211b">
   <title>체스 클럽</title>
-  <link rel="stylesheet" href="style.css?v=board-zoom">
+  <link rel="stylesheet" href="style.css?v=match-settings">
   <script src="craft.js?v=multiplayer-modes" defer></script>
   <script src="craft-art.js?v=craft-powers" defer></script>
   <script src="scp.js?v=multiplayer-modes" defer></script>
@@ -19,16 +19,25 @@
   <script src="bosses.js?v=demon-dimensions" defer></script>
   <script src="multiplayer.js?v=multiplayer-modes" defer></script>
   <script src="duel.js?v=multiplayer-modes" defer></script>
-  <script src="game.js?v=board-zoom" defer></script>
+  <script src="game.js?v=match-settings" defer></script>
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-inner">
       <span class="brand-icon" aria-hidden="true">♞</span>
       <h1>체스 클럽</h1>
-      <div class="match-settings">
+      <form id="match-settings" class="match-settings" aria-label="대국 설정">
         <label class="mode-picker">
-          <span class="visually-hidden">게임 모드</span>
+          <span>참가 인원</span>
+          <select id="player-count">
+            <option value="2">2인</option>
+            <option value="3">3인</option>
+            <option value="4">4인</option>
+            <option value="7">7인</option>
+          </select>
+        </label>
+        <label class="mode-picker">
+          <span>게임 모드</span>
           <select id="game-mode">
             <option value="classic">기본 모드</option>
             <option value="fog">1번 · 암흑 모드</option>
@@ -49,23 +58,15 @@
           </select>
         </label>
         <label class="mode-picker">
-          <span class="visually-hidden">참가 인원</span>
-          <select id="player-count">
-            <option value="2">2인</option>
-            <option value="3">3인</option>
-            <option value="4">4인</option>
-            <option value="7">7인</option>
-          </select>
-        </label>
-        <label class="mode-picker">
-          <span class="visually-hidden">대전 상대</span>
+          <span>대전 상대</span>
           <select id="opponent">
             <option value="local">2인 대전</option>
             <option value="ai">AI 대전</option>
             <option value="spectate">AI끼리 대결 · 관람</option>
           </select>
         </label>
-      </div>
+        <button id="apply-match-settings" class="primary" type="submit" disabled>설정 적용</button>
+      </form>
     </div>
   </header>
 
